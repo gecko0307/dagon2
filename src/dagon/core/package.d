@@ -145,4 +145,7 @@ public
     
     /// ZIP file system.
     import dagon.core.zipfs;
+    
+    /// Startup splash screen.
+    import dagon.core.splash;
 }

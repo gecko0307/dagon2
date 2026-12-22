@@ -1895,7 +1895,7 @@ class Application: EventListener, Updateable
      * Params:
      *   mode = Show or hide the console window.
      */
-    void showConsoleWindow(bool mode)
+    static void showConsoleWindow(bool mode)
     {
         version(Windows)
         {
