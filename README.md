@@ -41,7 +41,7 @@ If you like Dagon, support it on [Patreon](https://www.patreon.com/gecko0307) or
 * HDR displays (scRGB) support
 * HDRI environment maps. Equirectangular HDRI to cubemap conversion. GPU-based cubemap prefiltering with importance sampling. Loading prebaked cubemaps from DDS or KTX files
 * Directional lights with cascaded shadow mapping
-* Spherical and tube area lights with dual paraboloid shadow mapping
+* Spherical area lights with dual paraboloid shadow mapping
 * Spot lights (TODO: perspective shadow mapping)
 * Normal mapping, parallax mapping
 * Deferred decals with normal mapping and PBR material properties
