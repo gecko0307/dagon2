@@ -234,21 +234,20 @@ class Mesh: Owner, Drawable, TriangleSet
      */
     void calcBoundingBox()
     {
-        float maxDimension = 0.0f;
+        Vector3f minPoint = Vector3f(float.max, float.max, float.max);
+        Vector3f maxPoint = Vector3f(-float.max, -float.max, -float.max);
         
         foreach(v; vertices)
         {
-            float ax = abs(v.x);
-            float ay = abs(v.y);
-            float az = abs(v.z);
-            if (ax > maxDimension) maxDimension = ax;
-            if (ay > maxDimension) maxDimension = ay;
-            if (az > maxDimension) maxDimension = az;
+            if (v.x < minPoint.x) minPoint.x = v.x;
+            if (v.y < minPoint.y) minPoint.y = v.y;
+            if (v.z < minPoint.z) minPoint.z = v.z;
+            if (v.x > maxPoint.x) maxPoint.x = v.x;
+            if (v.y > maxPoint.y) maxPoint.y = v.y;
+            if (v.z > maxPoint.z) maxPoint.z = v.z;
         }
         
-        Vector3f furthest = Vector3f(maxDimension, maxDimension, maxDimension);
-
-        boundingBox = boxFromMinMaxPoints(-furthest, furthest);
+        boundingBox = boxFromMinMaxPoints(minPoint, maxPoint);
     }
     
     /**

@@ -532,6 +532,9 @@ class Application: EventListener, Updateable
     /// Ratio of the resolution in physical pixels to the resolution in logical pixels.
     float pixelRatio = 1.0f;
     
+    /// Hide the window on startup. `showWindow` must be called afterwards.
+    bool startHidden = false;
+    
     /// Fullscreen or windowed.
     bool fullscreen = false;
     
@@ -795,6 +798,18 @@ class Application: EventListener, Updateable
             Delete(initConfig);
         }
         initConfigPath.free();
+        
+        // Hide the console window under Windows, if requested
+        version(Windows)
+        {
+            if ("hideConsole" in config.props)
+            {
+                if (config.props["hideConsole"].toUInt)
+                    showConsoleWindow(false);
+                else
+                    showConsoleWindow(true);
+            }
+        }
         
         // Get system info
         sysInfo(&systemInfo);
@@ -1209,6 +1224,9 @@ class Application: EventListener, Updateable
             }
         }
         
+        if ("startHidden" in config.props)
+            startHidden = cast(bool)config.props["startHidden"].toUInt;
+        
         const(SDL_DisplayMode)* displayMode = SDL_GetCurrentDisplayMode(display);
         displayWidth = displayMode.w;
         displayHeight = displayMode.h;
@@ -1265,6 +1283,8 @@ class Application: EventListener, Updateable
         SDL_SetBooleanProperty(winProps, SDL_PROP_WINDOW_CREATE_MINIMIZED_BOOLEAN, windowMinimized);
         SDL_SetBooleanProperty(winProps, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, windowBorderless);
         SDL_SetBooleanProperty(winProps, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, windowHiDPI);
+        SDL_SetBooleanProperty(winProps, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, startHidden);
+        
         window = SDL_CreateWindowWithProperties(winProps);
         SDL_DestroyProperties(winProps);
         if (window is null)
@@ -1526,13 +1546,6 @@ class Application: EventListener, Updateable
         cursors[SystemCursor.No] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_NOT_ALLOWED);
         cursors[SystemCursor.Hand] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER);
         // TODO: support other cursor types from SDL3
-        
-        version(Windows)
-        {
-            if ("hideConsole" in config.props)
-                if (config.props["hideConsole"].toUInt)
-                    showConsoleWindow(false);
-        }
     }
     
     /// Destructor. Releases application-owned objects, destroys the window and cleans up SDL subsystems.
@@ -1608,6 +1621,18 @@ class Application: EventListener, Updateable
             customMountPaths = config.props["vfs.mount"].toString;
         if ("vfs.dataZip" in config.props)
             dataZip = config.props["vfs.dataZip"].toString;
+    }
+    
+    /// Hides the window.
+    void hideWindow()
+    {
+        SDL_HideWindow(window);
+    }
+    
+    /// Shows the window.
+    void showWindow()
+    {
+        SDL_ShowWindow(window);
     }
     
     /**
