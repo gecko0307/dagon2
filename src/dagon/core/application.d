@@ -727,7 +727,7 @@ class Application: EventListener, Updateable
         {
             if (showSplash)
             {
-                Splash.show("data/splash.jpg");
+                Splash.show(splashPath);
                 
                 debug {}
                 else showConsoleWindow(false);
