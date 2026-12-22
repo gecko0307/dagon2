@@ -77,7 +77,7 @@ public
     /// Freetype binding.
     import dagon.core.freetype;
 
-    // GLSLang binding.
+    /// GLSLang binding.
     import dagon.core.glslang;
 
     /// GPU device management.
@@ -142,4 +142,7 @@ public
 
     /// xxHash64 implementation.
     import dagon.core.xxhash64;
+    
+    /// ZIP file system.
+    import dagon.core.zipfs;
 }

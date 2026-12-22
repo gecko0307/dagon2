@@ -64,10 +64,98 @@ Dagon 2.0.1 - TBD
   - `dagon:openvr` is not available anymore because interop between SDL GPU and OpenVR is not possible; SDL deliberately abstracts and hides the underlying native graphics API handles. OpenXR support is planned for the long term, but will not happen until SDL 3.6.0.
   - `dagon:newton` is not available, use built-in Jolt Physics binding instead
 - **Misc**
-  - Dagon now uses dlib 1.7.1.
+  - Dagon now uses dlib 1.8.3.
 
-Dagon 1.7.0 - TBD
------------------
+Dagon 1.9.1 - 18 Nov, 2026
+--------------------------
+- **Assets**
+  - New methods `SceneAsset.getEntity`, `SceneAsset.getMaterial`.
+
+Dagon 1.9.0 - 18 Nov, 2026
+--------------------------
+- **Core**
+  - Add "illegal instruction" and "floating-point invalid operation" exception reports to the crash handler
+- **Graphics components**
+  - **Breaking change**: `TriangleSet` interface is updated to optimize collision mesh generation in physics engines. Iterator delegate in `opApply` now accepts a `Triangle` by pointer rather than by value. New method `numTriangles` added
+  - New method `World.getEntity`
+  - New property `Material.index`
+  - Fix `Mesh.calcBoundingBox`
+- **Assets**
+  - `SceneAsset` that loads JSON scenes saved by the Editor
+  - New method `Scene.addSceneAsset`
+- **UI**
+  - Inertia support in `FirstPersonViewComponent`
+- **Editor**
+  - Mouse picking of entities in the viewport
+  - Multi-selection (Shift-click) and group editing
+  - Reparenting
+  - Creation of light sources; light properties
+  - Creation of cameras; camera properties; toggle active view camera
+  - Creation of empty entities
+  - Viewport markers for lights and empties
+  - Fix entity bounding box rendering
+  - (De)serialize viewport settings
+  - Update the editor documentation
+- **Misc**
+  - Dagon now uses dlib 1.8.3.
+
+Dagon 1.8.0 - 13 Nov, 2026
+--------------------------
+- **Core**
+  - ZIP archives support in the virtual file system. Engine's internal runtime data (`data/__internal`) now can be loaded from a `data.zip` archive
+  - New Windows properties `Application.hdc`, `Application.hInstance`
+  - New Linux properties `Application.x11WindowID`, `Application.x11Display`, `Application.waylandSurface`, `Application.waylandDisplay`
+  - New methods `Application.hideWindow`, `Application.showWindow`, `Application.minimizeWindow`
+  - New property `Application.startHidden` plus corresponding `settings.conf` property
+  - New property `Application.name`
+- **Assets**
+  - Fix texture path resolving in `MaterialAsset`
+  - Fix TGA format support in `DefaultTextureLoader`
+  - Improved DDS loader, which now correctly loads some rarely found legacy uncompressed files and does RGBA un-masking if necessary
+- **Extensions**
+  - `dagon:openxr` - initial experimental OpenXR integration
+- **Editor**
+  - Texture import
+  - Material saving, material renaming
+  - Asset browser optimizations and improvements. Thumbnails are now created in a separate thread, so the navigation doesn't freeze
+  - New JSON serializer
+  - Fix Linux compatibility bugs
+  - Add a loading splash screen (only under Windows for now)
+- **Documentation**
+  - Dagon Guidebook: the `doc` folder now can be compiled to PDF using [Pandoc](https://pandoc.org/) with a command `pandoc -d pandoc.yaml`.
+
+Dagon 1.7.0 - 7 Nov, 2026
+-------------------------
+- **Core**
+  - Major update of the configuration DSL (`dagon.core.props`). Added referencing support (any property can be reused like a variable) and string interpolation (`"${propName}"`). Platform-specific property postfixes (`something.windows` or `something.linux`) are now first-class feature, supported universally and transparently for all properties. No need to manually check them anymore
+  - New properties `Application.wintabLibraryPath`, `Application.loadedWintabSupport`
+  - New property `EventManager.autoExit`
+  - Fix OpenGL debug message callback
+- **Graphics components**
+  - Fix `Entity.setParent`
+- **Editor**
+  - Basic saving and loading scenes to JSON files
+  - Transformation gizmos with undo/redo
+  - Asset browser and texture thumbnail generator
+  - OBJ and material asset import (by dragging files from the asset browser to the viewport)
+  - Material preview renderer
+  - Load default environment map `data/envmaps/default.hdr`, if available
+  - HiDPI awareness
+  - Floor grid in the viewport
+  - Viewport/freeview settings in the Properties panel
+  - More post-processing settings in the Properties panel
+  - Entity bounding box visibility toggle
+  - Initial GScript scripting support
+  - New charcoal-orange theme
+  - Startup/About menu splash screen.
+- **Misc**
+  - Dagon now uses dlib 1.8.2.
+
+Dagon 1.6.3 - 17 Oct, 2026
+--------------------------
+- **Extensions**
+  - `dagon:jolt`:
+    - Fix `JPH_JobSystemConfig` callback definitions (#125)
 - **Misc**
   - Dagon now uses dlib 1.8.1.
 
