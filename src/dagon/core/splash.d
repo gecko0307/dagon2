@@ -33,6 +33,8 @@ import core.stdc.stdint: intptr_t, uintptr_t;
 
 pragma(lib, "gdiplus");
 
+private:
+
 alias HWND      = void*;
 alias HINSTANCE = void*;
 alias HDC       = void*;
@@ -184,6 +186,8 @@ enum
     SM_CXSCREEN = 0,
     SM_CYSCREEN = 1
 }
+
+public:
 
 struct Splash
 {

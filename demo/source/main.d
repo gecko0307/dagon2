@@ -27,7 +27,6 @@ For more information, please refer to <https://unlicense.org>
 module main;
 
 import dagon;
-import dagon.core.splash;
 
 class TestWorld: World
 {
@@ -111,42 +110,16 @@ class TestWorld: World
 
 class MyGame: Game
 {
-    bool splashVisible = false;
-    
     this(uint w, uint h, bool fullscreen, string title, string[] args)
     {
-        version(Windows)
-        {
-            startHidden = true;
-            splashVisible = true;
-        }
-        
         super(w, h, fullscreen, title, args);
         TestWorld testWorld = New!TestWorld(this);
         testWorld.activate();
-        
-        version(Windows)
-        {
-            if (splashVisible)
-            {
-                splashVisible = false;
-                Splash.close();
-                showWindow();
-            }
-        }
     }
 }
 
 void main(string[] args)
 {
-    version(Windows)
-    {
-        Splash.show("data/splash.jpg");
-        
-        debug {}
-        else { MyGame.showConsoleWindow(false); }
-    }
-    
     MyGame game = New!MyGame(1280, 720, false, "Dagon Demo", args);
     game.run();
     Delete(game);

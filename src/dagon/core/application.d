@@ -80,6 +80,7 @@ import dagon.core.sysinfo;
 import dagon.core.locale;
 import dagon.core.updateable;
 import dagon.core.i18n;
+import dagon.core.splash;
 public import dagon.core.cursor;
 public import dagon.resource.cache;
 
@@ -340,6 +341,14 @@ class Application: EventListener, Updateable
     
     /// Additional VFS mount paths defined in settings.conf.
     string customMountPaths;
+    
+    /// Splash screen image path (optional).
+    string splashPath = "data/__internal/splash.jpg";
+    
+    /// Show splash screen during initialization.
+    bool showSplash = true;
+    
+    protected bool splashVisible = false;
     
     /// Path to the Vulkan library.
     string vulkanLibraryPath = "auto";
@@ -714,6 +723,20 @@ class Application: EventListener, Updateable
      */
     this(uint winWidth, uint winHeight, bool fullscreen, string windowTitle, string[] args, Owner owner = null)
     {
+        version(Windows)
+        {
+            if (showSplash)
+            {
+                Splash.show("data/splash.jpg");
+                
+                debug {}
+                else showConsoleWindow(false);
+                
+                startHidden = true;
+                splashVisible = true;
+            }
+        }
+        
         // Initialize arena
         this.tmpArena = New!Arena(1024, this);
         
@@ -1283,7 +1306,7 @@ class Application: EventListener, Updateable
         SDL_SetBooleanProperty(winProps, SDL_PROP_WINDOW_CREATE_MINIMIZED_BOOLEAN, windowMinimized);
         SDL_SetBooleanProperty(winProps, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, windowBorderless);
         SDL_SetBooleanProperty(winProps, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, windowHiDPI);
-        SDL_SetBooleanProperty(winProps, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, startHidden);
+        SDL_SetBooleanProperty(winProps, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, startHidden || splashVisible);
         
         window = SDL_CreateWindowWithProperties(winProps);
         SDL_DestroyProperties(winProps);
@@ -1546,6 +1569,16 @@ class Application: EventListener, Updateable
         cursors[SystemCursor.No] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_NOT_ALLOWED);
         cursors[SystemCursor.Hand] = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER);
         // TODO: support other cursor types from SDL3
+        
+        version(Windows)
+        {
+            if (splashVisible)
+            {
+                splashVisible = false;
+                Splash.close();
+                showWindow();
+            }
+        }
     }
     
     /// Destructor. Releases application-owned objects, destroys the window and cleans up SDL subsystems.
