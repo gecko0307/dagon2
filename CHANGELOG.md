@@ -11,6 +11,7 @@ Dagon 2.0.1 - TBD
   - Configuration DSL got a major update. Added referencing support (any property can be reused like a variable) and string interpolation (`"${propName}"`). Platform-specific property postfixes (`something.windows` or `something.linux`) are now first-class feature, supported universally and transparently for all properties. No need to manually check them anymore
   - Predefined symbolic constants for numeric config properties. `log.level` config property is now a number
   - Many classes across the engine now use a flat hash map (with [xxHash64](https://xxhash.com/) hash function) instead of `Dict`, achieving 36x better performance on insertion and 15x on searching compared to Dagon 1.x
+  - Startup splash screen support under Windows
 - **Assets**
   - Asset loading is simplified, there are no separate `loadThreadSafePart` and `loadThreadUnsafePart` methods, just one `load`
   - Own 3D model format - DAF (Dagon Asset Format), optimized for very fast loading
