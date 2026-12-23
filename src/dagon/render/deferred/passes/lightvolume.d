@@ -43,7 +43,8 @@ import dagon.graphics.mesh;
 import dagon.graphics.shapes;
 import dagon.graphics.light;
 import dagon.graphics.shader;
-import dagon.graphics.dpsm;
+import dagon.graphics.shadowatlas;
+import dagon.render.deferred.passes.dpsm;
 import dagon.render.renderer;
 import dagon.render.pass;
 import dagon.render.view;
@@ -69,7 +70,8 @@ struct LightVolumeShaderFragmentUniformBuffer
     Vector4f lightPosition;
     Vector4f lightPositionWorld;
     Color4f lightColor;
-    Vector4f lightParams; // volumeRadius, areaRadius, energy
+    Vector4f lightParams; // volumeRadius, areaRadius, energy, paraboloid scale
+    Vector4f shadowTile; // x, y, size, atlas size
     uint[4] iparams; // light type, shadow type
 }
 
@@ -80,6 +82,9 @@ class LightVolumeShader: Shader
     LightVolumeShaderFragmentUniformBuffer fsUBO;
     
    public:
+    /// The pass that renders the shadow atlas.
+    DPSMPass shadowPass;
+    
     this(GPU gpu, Owner owner)
     {
         super(gpu, owner);
@@ -111,6 +116,7 @@ class LightVolumeShader: Shader
         fsUBO.lightPositionWorld = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
         fsUBO.lightColor = Color4f(1.0f, 1.0f, 1.0f, 1.0f);
         fsUBO.lightParams = Vector4f(1.0f, 0.0f, 0.0f, 0.0f);
+        fsUBO.shadowTile = Vector4f(0.0f, 0.0f, 0.0f, 1.0f);
     }
     
     override void bindParameters(GraphicsState* state)
@@ -140,16 +146,21 @@ class LightVolumeShader: Shader
         pass.bindInputBuffer(PipelineStage.Fragment, 2, &state.roughnessMetallicBuffer);
         pass.bindInputBuffer(PipelineStage.Fragment, 3, &state.depthBuffer);
         
-        DualParaboloidShadowMap dpsm = cast(DualParaboloidShadowMap)light.shadowMap;
-        if (dpsm)
+        ShadowAtlas atlas = shadowPass.atlas;
+        ShadowAtlasTile tile = light.shadowTile;
+        
+        // The atlas is always bound, the shader needs a valid array texture
+        pass.bindTexture(PipelineStage.Fragment, 4, atlas.depthTexture, atlas.depthSampler);
+        
+        if (shadowPass.active && light.shadowEnabled && tile.size > 0)
         {
-            pass.bindTexture(PipelineStage.Fragment, 4, dpsm.depthTexture, dpsm.depthSampler);
             fsUBO.iparams[1] = 1;
+            fsUBO.lightParams.w = ShadowAtlas.paraboloidScale(tile.size);
+            fsUBO.shadowTile = Vector4f(tile.x, tile.y, tile.size, atlas.size);
         }
         else
         {
             // TODO: PSM support
-            pass.bindDefaultTexture(PipelineStage.Fragment, 4);
             fsUBO.iparams[1] = 0;
         }
         
@@ -169,13 +180,14 @@ class LightVolumePass: RenderPass
     SDL_GPUColorTargetInfo colorTargetInfo;
     
    public:
-    this(Renderer renderer, GBuffer gbuffer)
+    this(Renderer renderer, GBuffer gbuffer, DPSMPass shadowPass)
     {
         super(renderer);
         this.gpu = renderer.gpu;
         this.gbuffer = gbuffer;
         lightVolume = New!ShapeSphere(1.0f, 8, 8, false, gpu, this);
         lightVolumeShader = New!LightVolumeShader(gpu, this);
+        lightVolumeShader.shadowPass = shadowPass;
         shader = lightVolumeShader;
         
         SDL_GPUGraphicsPipelineCreateInfo pipelineCreateInfo;

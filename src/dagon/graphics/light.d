@@ -54,7 +54,7 @@ import dagon.core.time;
 import dagon.graphics.entity;
 import dagon.graphics.shadowmap;
 import dagon.graphics.csm;
-import dagon.graphics.dpsm;
+import dagon.graphics.shadowatlas;
 
 /**
  * Supported light types.
@@ -115,6 +115,12 @@ class Light: Entity
 
     /// If `true`, enables shadow casting for this light.
     bool shadowEnabled;
+    
+    /**
+     * Region of the shadow atlas assigned to this light in the current frame.
+     * Used by point and area lights, managed by `ShadowAtlas`.
+     */
+    ShadowAtlasTile shadowTile;
 
     /// The shadow map object for this light (if enabled).
     protected ShadowMap _shadowMap;
@@ -148,27 +154,17 @@ class Light: Entity
     }
     
     /**
-     * Returns the shadow map for this light, creating it if necessary.
-     * Sun light uses cascaded shadow maps, spot light uses perspective shadow map,
-     * other light types use dual paraboloid shadow maps.
+     * Returns the dedicated shadow map for this light, creating it if necessary.
+     * Only the sun light has one (cascaded shadow maps). Point and area lights
+     * share the shadow atlas, see `shadowTile`.
      *
      * Returns:
-     *   The shadow map object, or `null` if shadows are not enabled.
+     *   The shadow map object, or `null`.
      */
     ShadowMap shadowMap()
     {
-        if (_shadowMap is null && shadowEnabled)
-        {
-            if (type == LightType.Sun)
-                _shadowMap = New!CascadedShadowMap(gpu, this, this);
-            /*
-            // TODO
-            else if (type == LightType.Spot)
-                _shadowMap = New!PerspectiveShadowMap(this, this);
-            */
-            else
-                _shadowMap = New!DualParaboloidShadowMap(gpu, this, this);
-        }
+        if (_shadowMap is null && shadowEnabled && type == LightType.Sun)
+            _shadowMap = New!CascadedShadowMap(gpu, this, this);
         
         return _shadowMap;
     }

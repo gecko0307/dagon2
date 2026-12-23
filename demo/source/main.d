@@ -33,6 +33,7 @@ class TestWorld: World
 {
     MyGame game;
     OBJAsset aSuzanne;
+    Entity eSuzanne;
 
     this(MyGame game)
     {
@@ -53,21 +54,31 @@ class TestWorld: World
     {
         scene = New!Scene(gpu, this);
         scene.sun.pitch(-45.0f);
-        scene.sun.energy = 10.0f;
-        scene.ambientEnergy = 0.5f;
+        scene.sun.energy = 0.0f; //10.0f;
+        scene.ambientEnergy = 0.0f;
         
-        /*
         auto light = scene.addLight(LightType.AreaSphere);
-        light.position = Vector3f(0.0f, 4.0f, 2.0f);
+        light.color = Color4f(0.2f, 0.5f, 1.0f, 1.0f);
+        light.position = Vector3f(0.0f, 3.0f, -2.0f);
         light.pitch(-45.0f);
         light.spotOuterCutoff = 30.0f;
         light.spotInnerCutoff = 10.0f;
-        light.volumeRadius = 10.0f;
+        light.volumeRadius = 7.0f;
         light.radius = 0.2f;
         light.energy = 30.0f;
         light.shadowEnabled = true;
         //light.shadowMap.resize(512); // Quality/performance tradeoff
-        */
+        
+        auto light2 = scene.addLight(LightType.AreaSphere);
+        light2.color = Color4f(1.0f, 0.5f, 0.2f, 1.0f);
+        light2.position = Vector3f(2.0f, 3.0f, 3.0f);
+        light2.pitch(-45.0f);
+        light2.spotOuterCutoff = 30.0f;
+        light2.spotInnerCutoff = 10.0f;
+        light2.volumeRadius = 7.0f;
+        light2.radius = 0.2f;
+        light2.energy = 30.0f;
+        light2.shadowEnabled = true;
         
         auto camera = scene.addCamera();
         auto freeview = New!FreeviewController(eventManager, camera);
@@ -82,21 +93,29 @@ class TestWorld: World
         matSuzanne.baseColor = Color4f(1.0f, 0.2f, 0.2f, 1.0f);
         matSuzanne.roughness = 0.5f;
 
-        auto eSuzanne = scene.addEntity();
+        eSuzanne = scene.addEntity();
         eSuzanne.drawable = aSuzanne.mesh;
         eSuzanne.material = matSuzanne;
         eSuzanne.position = Vector3f(0.0f, 1.0f, 0.0f);
+        eSuzanne.dynamic = true;
         
         auto ePlane = scene.addEntity();
         ePlane.drawable = New!ShapePlane(10, 10, 1, gpu, this);
     }
     
-    override void onUpdate(Time t) { }
+    override void onUpdate(Time t)
+    {
+        if (eventManager.keyPressed[KEY_LEFT]) eSuzanne.strafe(2.0f * t.delta);
+        if (eventManager.keyPressed[KEY_RIGHT]) eSuzanne.strafe(-2.0f * t.delta);
+        if (eventManager.keyPressed[KEY_UP]) eSuzanne.move(-2.0f * t.delta);
+        if (eventManager.keyPressed[KEY_DOWN]) eSuzanne.move(2.0f * t.delta);
+    }
+    
     override void onPostUpdate(Time t) { }
     
     override void onKeyDown(int key)
     {
-        game.triggerScriptEvent("onKeyDown", gsNumber(key));
+        //game.triggerScriptEvent("onKeyDown", gsNumber(key));
     }
     
     override void onKeyUp(int key) { }

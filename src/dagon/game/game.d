@@ -179,6 +179,10 @@ class Game: BaseGame
             renderer.sunLightPass.active = cast(bool)(rendererConfig.props["sunLight.enabled"].toUInt);
         if ("lightVolumes.enabled" in rendererConfig.props)
             renderer.lightVolumePass.active = cast(bool)(rendererConfig.props["lightVolumes.enabled"].toUInt);
+        if ("pointShadows.enabled" in rendererConfig.props)
+            renderer.dpsmPass.active = cast(bool)(rendererConfig.props["pointShadows.enabled"].toUInt);
+        if ("pointShadows.atlasSize" in rendererConfig.props)
+            renderer.dpsmPass.atlas.resize(rendererConfig.props["pointShadows.atlasSize"].toUInt);
         if ("fog.enabled" in rendererConfig.props)
             renderer.fogPass.active = cast(bool)(rendererConfig.props["fog.enabled"].toUInt);
         

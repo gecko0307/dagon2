@@ -129,7 +129,7 @@ class DeferredRenderer: Renderer
         ambientPass = New!AmbientPass(this, gbuffer);
         selfIlluminationPass = New!SelfIlluminationPass(this, gbuffer);
         sunLightPass = New!SunLightPass(this, gbuffer);
-        lightVolumePass = New!LightVolumePass(this, gbuffer);
+        lightVolumePass = New!LightVolumePass(this, gbuffer, dpsmPass);
         // TODO: particles pass
         forwardPass = New!ForwardPass(this, gbuffer);
         hairPass = New!HairPass(this, gbuffer);

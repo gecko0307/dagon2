@@ -77,7 +77,8 @@ layout(std140, set = 3, binding = 0) uniform UniformBuffer
     vec4 lightPosition;
     vec4 lightPositionWorld;
     vec4 lightColor;
-    vec4 lightParams;
+    vec4 lightParams; // volumeRadius, areaRadius, energy, paraboloid scale
+    vec4 shadowTile; // x, y, size, atlas size
     uvec4 iparams;
 } ubo;
 
@@ -148,20 +149,37 @@ vec3 lightRadianceAreaSphere(
 }
 
 // TODO: make uniform
-const float dualParaboloidShadowbias = 0.01;
+const float shadowBias = 0.02; // in world units
+const float shadowNormalOffset = 1.5; // in shadow map texels
 
-float shadowMapDualParaboloid(vec3 worldPos)
+float shadowMapDualParaboloid(vec3 worldPos, vec3 worldNormal)
 {
-    vec3 lightSpacePos = worldPos - ubo.lightPositionWorld.xyz;
-    float distanceToLight = length(lightSpacePos);
-    vec3 dir = normalize(lightSpacePos);
-    vec2 uv = dir.xy / (1.0 + abs(dir.z));
-    uv = uv * 0.5 + 0.5;
-    uv.y = 1.0 - uv.y;
-    float layer = 1.0 - float(dir.z >= 0.0);
-    float z = distanceToLight / max(0.00001, ubo.lightParams.x) - dualParaboloidShadowbias;
-    float shadow = texture(dpsmShadowTextureArray, vec4(uv, layer, z));
-    return shadow;
+    float radius = max(0.00001, ubo.lightParams.x);
+    float scale = ubo.lightParams.w;
+    vec2 tileOrigin = ubo.shadowTile.xy;
+    float tileSize = ubo.shadowTile.z;
+    float atlasSize = ubo.shadowTile.w;
+    
+    // Move the receiver along its normal by about one texel to avoid shadow acne
+    float texelSize = length(worldPos - ubo.lightPositionWorld.xyz) * 4.0 / (tileSize * scale);
+    vec3 pos = worldPos + worldNormal * texelSize * shadowNormalOffset;
+    
+    vec3 lightSpacePos = pos - ubo.lightPositionWorld.xyz;
+    float dist = length(lightSpacePos);
+    float layer = (lightSpacePos.y >= 0.0)? 0.0 : 1.0;
+    vec2 p = lightSpacePos.xz / max(dist + abs(lightSpacePos.y), 0.000001) * scale;
+    vec2 texel = tileOrigin + vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5) * tileSize;
+    float z = (dist - shadowBias) / radius;
+    
+    // 4 taps of hardware PCF, which must not leave the tile
+    float shadow = 0.0;
+    for (int i = 0; i < 4; i++)
+    {
+        vec2 offset = vec2(float(i & 1), float(i >> 1)) * 1.5 - 0.75;
+        vec2 uv = clamp(texel + offset, tileOrigin + 0.5, tileOrigin + tileSize - 0.5) / atlasSize;
+        shadow += texture(dpsmShadowTextureArray, vec4(uv, layer, z));
+    }
+    return shadow * 0.25;
 }
 
 /*
@@ -202,7 +220,7 @@ void main()
     
     float shadow = 1.0;
     if (ubo.iparams.y == 1)
-        shadow = shadowMapDualParaboloid(worldPos);
+        shadow = shadowMapDualParaboloid(worldPos, wN);
     //else if (ubo.iparams.y == 2)
     //    shadow = shadowMapPerspective(worldPos);
     

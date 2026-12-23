@@ -8,28 +8,26 @@ layout(std140, set = 1, binding = 0) uniform UniformBuffer
 {
     mat4 modelMatrix;
     vec4 lightPosition;
-    vec4 lightParams;
+    vec4 lightParams; // volumeRadius, direction, paraboloid scale
 } ubo;
 
 layout(location = 0) out vec2 texCoords;
-layout(location = 1) out float clipZ;
-layout(location = 2) out float z;
+layout(location = 1) out vec3 lightSpacePos;
 
+// The paraboloids look up (+Y) and down (-Y)
 void main()
 {
-    vec4 modelPosHmg = vec4(va_position, 1.0);
-    texCoords = va_texcoords; //(ubo.textureMatrix * vec3(va_texcoords, 1.0)).xy;
+    texCoords = va_texcoords;
     
-    vec4 worldPos = ubo.modelMatrix * modelPosHmg;
-    vec3 lightSpacePos = worldPos.xyz - ubo.lightPosition.xyz;
-    float distanceToLight = length(lightSpacePos);
-    vec3 dir = normalize(lightSpacePos);
-    clipZ = dir.z;
-    dir.z *= ubo.lightParams.y; // half-space direction
-    vec2 xy = dir.xy / (1.0 + dir.z);
-    z = distanceToLight / ubo.lightParams.x;
-    gl_Position = vec4(xy, 2.0 * z - 1.0, 1.0);
+    vec4 worldPos = ubo.modelMatrix * vec4(va_position, 1.0);
+    lightSpacePos = worldPos.xyz - ubo.lightPosition.xyz;
     
-    // Adapt to Vulkan
-    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+    float dist = length(lightSpacePos);
+    float h = lightSpacePos.y * ubo.lightParams.y;
+    
+    // The clamp keeps vertices behind the paraboloid at a finite position
+    vec2 xy = lightSpacePos.xz / max(dist + h, max(0.1 * dist, 0.000001));
+    
+    // Depth is computed in the fragment shader
+    gl_Position = vec4(xy * ubo.lightParams.z, 0.5, 1.0);
 }

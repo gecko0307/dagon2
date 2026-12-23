@@ -33,6 +33,7 @@ import dlib.core.ownership;
 import dlib.math.vector;
 import dlib.math.matrix;
 import dlib.math.utils;
+import dlib.geometry.aabb;
 import dlib.image.color;
 
 import dagon.core.sdl3;
@@ -45,7 +46,7 @@ import dagon.graphics.entity;
 import dagon.graphics.material;
 import dagon.graphics.mesh;
 import dagon.graphics.light;
-import dagon.graphics.dpsm;
+import dagon.graphics.shadowatlas;
 import dagon.graphics.shader;
 import dagon.render.renderer;
 import dagon.render.pass;
@@ -58,7 +59,7 @@ struct DPSMShaderVertexUniformBuffer
 {
     Matrix4x4f modelMatrix;
     Vector4f lightPosition;
-    Vector4f lightParams; // volumeRadius, direction
+    Vector4f lightParams; // volumeRadius, direction, paraboloid scale
 }
 
 @Std140Guaranteed
@@ -66,7 +67,8 @@ struct DPSMShaderFragmentUniformBuffer
 {
     Color4f baseColor;
     Vector4f materialOptions;
-    Vector4f lightParams; // volumeRadius, direction
+    Vector4f lightParams; // volumeRadius, direction, paraboloid scale
+    Vector4f tile; // x, y, size
     uint[4] flags;
 }
 
@@ -103,6 +105,7 @@ class DPSMShader: Shader
         fsUBO.baseColor = Color4f(1.0f, 1.0f, 1.0f, 1.0f);
         fsUBO.materialOptions = Vector4f(1.0f, 0.5f, 1.0f, 0.0f);
         fsUBO.lightParams = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
+        fsUBO.tile = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
     }
     
     override void bindParameters(GraphicsState* state)
@@ -116,9 +119,11 @@ class DPSMShader: Shader
         
         vsUBO.modelMatrix = entity.modelMatrix;
         vsUBO.lightPosition = Vector4f(light.positionWorld, 1.0f);
-        vsUBO.lightParams = Vector4f(lightVolumeRadius, paraboloidDirection, 0.0f, 0.0f);
+        float scale = ShadowAtlas.paraboloidScale(light.shadowTile.size);
+        vsUBO.lightParams = Vector4f(lightVolumeRadius, paraboloidDirection, scale, 0.0f);
         
         fsUBO.lightParams = vsUBO.lightParams;
+        fsUBO.tile = Vector4f(light.shadowTile.x, light.shadowTile.y, light.shadowTile.size, 0.0f);
         
         fsUBO.baseColor = material.baseColor;
         
@@ -163,6 +168,9 @@ class DPSMPass: RenderPass
     SDL_GPUDepthStencilTargetInfo shadowTargetInfo;
     
    public:
+    /// The atlas shared by all point and area lights.
+    ShadowAtlas atlas;
+    
     this(Renderer renderer, GBuffer gbuffer)
     {
         super(renderer);
@@ -170,6 +178,7 @@ class DPSMPass: RenderPass
         this.gbuffer = gbuffer;
         dpsmShader = New!DPSMShader(gpu, this);
         shader = dpsmShader;
+        atlas = New!ShadowAtlas(gpu, 2048, this);
         
         SDL_GPUGraphicsPipelineCreateInfo pipelineCreateInfo;
         pipelineCreateInfo.vertex_shader = dpsmShader.vertexModule.shader;
@@ -229,8 +238,8 @@ class DPSMPass: RenderPass
         pipelineCreateInfo.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
         pipelineCreateInfo.rasterizer_state.depth_bias_constant_factor = 0.0f;
         pipelineCreateInfo.rasterizer_state.depth_bias_clamp = 0.0f;
-        pipelineCreateInfo.rasterizer_state.depth_bias_slope_factor = 3.0f;
-        pipelineCreateInfo.rasterizer_state.enable_depth_bias = true;
+        pipelineCreateInfo.rasterizer_state.depth_bias_slope_factor = 0.0f;
+        pipelineCreateInfo.rasterizer_state.enable_depth_bias = false;
         pipelineCreateInfo.rasterizer_state.enable_depth_clip = false;
         
         pipelineCreateInfo.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
@@ -264,34 +273,32 @@ class DPSMPass: RenderPass
         if (state.scene is null)
             return;
         
-        foreach(lightEntity; state.scene.entities)
+        atlas.update(state.scene.entities.data,
+            view.viewMatrix, view.fov, view.aspectRatio);
+        
+        if (atlas.numLights == 0)
+            return;
+        
+        shadowTargetInfo.texture = atlas.depthTexture;
+        
+        // One render pass per hemisphere, all lights are drawn into it
+        foreach(ubyte i; 0..2)
         {
-            Light light = cast(Light)lightEntity;
-            if (light is null)
-                continue;
+            shadowTargetInfo.layer = i;
+            dpsmShader.paraboloidDirection = (i == 0)? 1.0f : -1.0f;
             
-            if (light.type == LightType.Sun)
-                continue;
+            debug SDL_PushGPUDebugGroup(renderer.commandBuffer, "DPSM");
+            beginPass();
             
-            DualParaboloidShadowMap shadowMap = cast(DualParaboloidShadowMap)light.shadowMap;
-            if (shadowMap is null)
-                continue;
-            
-            state.light = light;
-            
-            shadowTargetInfo.texture = shadowMap.depthTexture;
-            
-            foreach(ubyte i; 0..2)
+            foreach(light; atlas.lights[0..atlas.numLights])
             {
-                shadowTargetInfo.layer = i;
+                ShadowAtlasTile tile = light.shadowTile;
+                SDL_GPUViewport viewport = SDL_GPUViewport(tile.x, tile.y, tile.size, tile.size, 0.0f, 1.0f);
+                SDL_Rect scissor = SDL_Rect(tile.x, tile.y, tile.size, tile.size);
+                SDL_SetGPUViewport(renderPass, &viewport);
+                SDL_SetGPUScissor(renderPass, &scissor);
                 
-                if (i == 0)
-                    dpsmShader.paraboloidDirection = 1.0f;
-                else
-                    dpsmShader.paraboloidDirection = -1.0f;
-                
-                debug SDL_PushGPUDebugGroup(renderer.commandBuffer, "DPSM");
-                beginPass();
+                state.light = light;
                 
                 foreach(entity; state.scene.entities)
                 {
@@ -299,7 +306,8 @@ class DPSMPass: RenderPass
                         entity.castShadow &&
                         entity.layer == EntityLayer.Scene &&
                         entity.type == EntityType.Default &&
-                        entity.drawable)
+                        entity.drawable &&
+                        affectsHemisphere(entity, light, dpsmShader.paraboloidDirection))
                     {
                         state.entity = entity;
                         if (entity.material)
@@ -310,10 +318,63 @@ class DPSMPass: RenderPass
                         entity.drawable.render(state);
                     }
                 }
-                
-                endPass();
-                debug SDL_PopGPUDebugGroup(renderer.commandBuffer);
+            }
+            
+            endPass();
+            debug SDL_PopGPUDebugGroup(renderer.commandBuffer);
+        }
+    }
+    
+   protected:
+    // Culls shadow casters by the light volume sphere and the hemisphere
+    bool affectsHemisphere(Entity entity, Light light, float direction)
+    {
+        Mesh mesh = cast(Mesh)entity.drawable;
+        if (mesh is null)
+            return true;
+        
+        // Procedural shapes don't compute their bounding box, so it may be
+        // zero or NaN here
+        Vector3f size = mesh.boundingBox.size;
+        if (!(size.x > 0.0f || size.y > 0.0f || size.z > 0.0f))
+        {
+            if (mesh.vertices.length == 0)
+                return true;
+            mesh.calcBoundingBox();
+        }
+        
+        Vector3f boxMin = Vector3f(float.max, float.max, float.max);
+        Vector3f boxMax = Vector3f(-float.max, -float.max, -float.max);
+        foreach(corner; 0..8)
+        {
+            Vector3f p = mesh.boundingBox.center;
+            p.x += (corner & 1)? mesh.boundingBox.size.x : -mesh.boundingBox.size.x;
+            p.y += (corner & 2)? mesh.boundingBox.size.y : -mesh.boundingBox.size.y;
+            p.z += (corner & 4)? mesh.boundingBox.size.z : -mesh.boundingBox.size.z;
+            p = p * entity.modelMatrix;
+            foreach(k; 0..3)
+            {
+                if (p[k] < boxMin[k]) boxMin[k] = p[k];
+                if (p[k] > boxMax[k]) boxMax[k] = p[k];
             }
         }
+        
+        Vector3f center = light.positionWorld;
+        float r = light.volumeRadius;
+        float distanceSquared = 0.0f;
+        foreach(k; 0..3)
+        {
+            float d = max2(max2(boxMin[k] - center[k], center[k] - boxMax[k]), 0.0f);
+            distanceSquared += d * d;
+        }
+        if (distanceSquared > r * r)
+            return false;
+        
+        // A small margin covers the padding around the paraboloid
+        float margin = r * 0.05f;
+        if (direction > 0.0f)
+            return boxMax.y >= center.y - margin;
+        else
+            return boxMin.y <= center.y + margin;
     }
 }
