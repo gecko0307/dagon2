@@ -40,7 +40,8 @@ module dagon.core.scancodes;
 import dagon.core.sdl3;
 
 /**
- * Keyboard key codes (based on SDL scancodes).
+ * Keyboard key codes (based on SDL scancodes,
+ * derived from the USB HID key codes).
  *
  * Description:
  * These constants map to physical keyboard scancodes

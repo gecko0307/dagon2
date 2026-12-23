@@ -27,6 +27,7 @@ For more information, please refer to <https://unlicense.org>
 module main;
 
 import dagon;
+import gscript;
 
 class TestWorld: World
 {
@@ -92,7 +93,12 @@ class TestWorld: World
     
     override void onUpdate(Time t) { }
     override void onPostUpdate(Time t) { }
-    override void onKeyDown(int key) { }
+    
+    override void onKeyDown(int key)
+    {
+        game.triggerScriptEvent("onKeyDown", gsNumber(key));
+    }
+    
     override void onKeyUp(int key) { }
     override void onTextInput(dchar code) { }
     override void onMouseButtonDown(int button) { }

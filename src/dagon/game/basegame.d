@@ -31,7 +31,7 @@ DEALINGS IN THE SOFTWARE.
  * Description:
  * The `dagon.game.basegame` module defines the `BaseGame` class, which serves
  * as a basic template for creating a game application using Dagon's built-in
- * world management system and GScript3 scripting engine.
+ * world management system and the GScript3 scripting engine.
  *
  * Copyright: Timur Gafarov 2019-2026
  * License: $(LINK2 https://boost.org/LICENSE_1_0.txt, Boost License 1.0).
@@ -96,9 +96,6 @@ class BaseGame: Application
     /// GScript properties global to the game.
     GsObject* scriptProps;
     
-    /// Buffer for arguments that are passed to the main script event handlers.
-    GsDynamic[8] scriptEventHandlerArgs;
-    
     /// Call main script event handlers or not.
     bool scriptEventsEnabled = true;
     
@@ -147,8 +144,6 @@ class BaseGame: Application
         
         scriptProps = vm.createObject();
         vm.set("game", gsObject(scriptProps));
-        scriptEventHandlerArgs[0] = gsObject(scriptProps);
-        
         bindScriptProp("configFilename", gsString(configFilename));
         bindScriptProp("logLevel", gsNumber(logLevel));
         GsDynamic[] gsArgs;
@@ -169,13 +164,9 @@ class BaseGame: Application
         if ("mainScript.path" in config.props)
             mainScriptPath = config.props["mainScript.path"].toString;
         
-        // Run main script
+        // Compile and run main script
         mainScript = compileScript(mainScriptPath);
-        if (mainScript.ready)
-        {
-            vm.load(mainScript.instructions);
-            vm.run();
-        }
+        runScript(mainScript);
     }
     
     /// Destructor. Releases VM and game-owned objects.
@@ -196,6 +187,7 @@ class BaseGame: Application
         return world;
     }
     
+    /// Loads and compiles a script (without running).
     GScript compileScript(string path)
     {
         GScript script;
@@ -250,6 +242,16 @@ class BaseGame: Application
         }
     }
     
+    /// Runs a compiled script.
+    void runScript(ref GScript script)
+    {
+        if (script.ready)
+        {
+            vm.load(script.instructions);
+            vm.run();
+        }
+    }
+    
     /// Converts a GsDynamic value to a temporary string that lives till the next frame.
     string toTempString(GsDynamic value)
     {
@@ -257,8 +259,11 @@ class BaseGame: Application
     }
     
     /// Calls script event handler, if it exists.
-    void triggerScriptEvent(string name, GsDynamic[] args)
+    void triggerScriptEvent(string name, GsDynamic[] args...)
     {
+        if (!scriptEventsEnabled)
+            return;
+        
         GsDynamic handler = gsObjGet(scriptProps, name);
         if (handler.type == GsDynamicType.String)
         {
@@ -277,25 +282,7 @@ class BaseGame: Application
         if (activeWorld)
             activeWorld.update(t);
         
-        if (scriptEventsEnabled)
-        {
-            scriptEventHandlerArgs[1] = gsNumber(t.delta);
-            triggerScriptEvent("onUpdate", scriptEventHandlerArgs[0..2]);
-        }
-        
         tempScriptArena.reset();
-    }
-    
-    /**
-     * Key press handler.
-     */
-    override void onKeyDown(int key)
-    {
-        if (scriptEventsEnabled)
-        {
-            scriptEventHandlerArgs[1] = gsNumber(key);
-            triggerScriptEvent("onKeyDown", scriptEventHandlerArgs[0..2]);
-        }
     }
 }
 

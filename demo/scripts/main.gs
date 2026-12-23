@@ -1,7 +1,7 @@
 logInfo("Hello from script!");
 logInfo(game.args);
 
-game.onKeyDown = func(self, key)
+game.onKeyDown = func(key)
 {
-    //logInfo(key);
+    logInfo(key);
 };
