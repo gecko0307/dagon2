@@ -67,9 +67,6 @@ class World: EventListener
     protected bool assetsloadingStarted = false;
     protected bool assetsLoaded = false;
     
-    /// GScript dynamic properties attached to this world instance.
-    //Dict!(GsDynamic, string) gsProperties;
-    
     /**
      * Creates a new world.
      *
@@ -82,14 +79,11 @@ class World: EventListener
         this.baseGame = baseGame;
         this.gpu = baseGame.gpu;
         this.assetManager = New!AssetManager(baseGame, this);
-        
-        //gsProperties = dict!(GsDynamic, string);
     }
     
     /// Releases world resources and script properties.
     ~this()
     {
-        //Delete(gsProperties);
     }
     
     /// Activates this world in the parent game.
@@ -188,74 +182,4 @@ class World: EventListener
     {
         //
     }
-    
-    /++
-    /**
-     * Returns a GScript dynamic property for the specified key.
-     *
-     * Params:
-     *   key = The property name to retrieve.
-     *
-     * Returns: The property value, or an empty `GsDynamic` if not found.
-     */
-    GsDynamic get(string key)
-    {
-        switch(key)
-        {
-            case "scene":
-                if (scene)
-                    return GsDynamic(scene);
-                else
-                    return GsDynamic();
-            case "baseGame":
-                return GsDynamic(baseGame);
-            default:
-                auto v = key in gsProperties;
-                if (v)
-                    return *v;
-                else
-                    return GsDynamic();
-        }
-    }
-    
-    /**
-     * Sets a GScript dynamic property value for the specified key.
-     *
-     * Params:
-     *   key = The property name to store.
-     *   value = The dynamic value to assign.
-     */
-    void set(string key, GsDynamic value)
-    {
-        gsProperties[key] = value;
-    }
-    
-    /**
-     * Checks whether a GScript dynamic property exists for the specified key.
-     *
-     * Params:
-     *   key = The property name to check.
-     *
-     * Returns: True if the property exists.
-     */
-    bool contains(string key)
-    {
-        switch(key)
-        {
-            case "scene": return true;
-            case "baseGame": return true;
-            default:
-                if ((key in gsProperties) !is null)
-                    return true;
-                else
-                    return false;
-        }
-    }
-    
-    /// Prototype assignment for GScript object compatibility (no-op).
-    void setPrototype(GsObject obj)
-    {
-        // No-op
-    }
-    ++/
 }

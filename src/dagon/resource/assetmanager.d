@@ -80,9 +80,6 @@ class AssetManager: Owner
     protected LoadingStatus[2] _loadingStatus;
     protected shared uint loadingStatusActiveIndex = 0;
     
-    /// GScript dynamic properties attached to this world instance.
-    //Dict!(GsDynamic, string) gsProperties;
-    
     ///
     this(Application application, Owner owner)
     {
@@ -120,15 +117,12 @@ class AssetManager: Owner
         _loadingStatus[1].numAssets = 0;
         _loadingStatus[1].progress = 0.0f;
         _loadingStatus[1].ready = false;
-        
-        //gsProperties = dict!(GsDynamic, string);
     }
     
     /// Releases world resources and script properties.
     ~this()
     {
         Delete(loadingThread);
-        //Delete(gsProperties);
     }
     
     /// Returns a registered asset by ID, or null if it doesn't exist.
@@ -324,65 +318,4 @@ class AssetManager: Owner
         loadAsset(asset);
         return asset;
     }
-    
-    /++
-    /**
-     * Returns a GScript dynamic property for the specified key.
-     *
-     * Params:
-     *   key = The property name to retrieve.
-     *
-     * Returns: The property value, or an empty `GsDynamic` if not found.
-     */
-    GsDynamic get(string key)
-    {
-        switch(key)
-        {
-            default:
-                auto v = key in gsProperties;
-                if (v)
-                    return *v;
-                else
-                    return GsDynamic();
-        }
-    }
-    
-    /**
-     * Sets a GScript dynamic property value for the specified key.
-     *
-     * Params:
-     *   key = The property name to store.
-     *   value = The dynamic value to assign.
-     */
-    void set(string key, GsDynamic value)
-    {
-        gsProperties[key] = value;
-    }
-    
-    /**
-     * Checks whether a GScript dynamic property exists for the specified key.
-     *
-     * Params:
-     *   key = The property name to check.
-     *
-     * Returns: True if the property exists.
-     */
-    bool contains(string key)
-    {
-        switch(key)
-        {
-            default:
-                if ((key in gsProperties) !is null)
-                    return true;
-                else
-                    return false;
-        }
-    }
-    
-    /// Prototype assignment for GScript object compatibility (no-op).
-    void setPrototype(GsObject obj)
-    {
-        // No-op
-    }
-    ++/
 }

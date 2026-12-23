@@ -731,6 +731,51 @@ struct GsVirtualMachine
             threads.data[i].finalize();
         running = false;
     }
+    
+    bool call(GsThread* tr, string label, GsDynamic[] params)
+    {
+        size_t numParams = params.length;
+        
+        size_t* target = tr.library.jumpTable.find(label);
+        if (target is null)
+        {
+            fatality("Undefined jump label \"", label, "\"");
+            return false;
+        }
+        if (numParams > GS_MAX_PARAMS)
+        {
+            fatality("Too many arguments in a call to \"", label, "\"");
+            return false;
+        }
+        if (tr.cp + 1 >= GS_MAX_CALL_DEPTH)
+        {
+            fatality("Call stack overflow in a call to \"", label, "\"");
+            return false;
+        }
+        
+        // Save the current instruction pointer and the library
+        tr.callFrame.returnAddress = tr.ip;
+        tr.callFrame.returnLibrary = tr.library;
+        
+        // Push a new call frame
+        tr.cp = 0;
+        tr.callFrame = tr.frameAt(tr.cp);
+        for(size_t i = 0; i < params.length; i++)
+        {
+            tr.callFrame.parameters[i] = params[i];
+        }
+        tr.callFrame.numParameters = numParams;
+        tr.callFrame.name = label;
+        
+        tr.start(*target, 0);
+        schedule();
+        return true;
+    }
+    
+    bool call(string label, GsDynamic[] params)
+    {
+        return call(mainThread, label, params);
+    }
 
     bool internalCall(GsLibrary* lib, GsThread* tr, string label, void* funcOwner, size_t numParams)
     {

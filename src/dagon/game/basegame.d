@@ -96,6 +96,12 @@ class BaseGame: Application
     /// GScript properties global to the game.
     GsObject* scriptProps;
     
+    /// Buffer for arguments that are passed to the main script event handlers.
+    GsDynamic[8] scriptEventHandlerArgs;
+    
+    /// Call main script event handlers or not.
+    bool scriptEventsEnabled = true;
+    
     GsDynamic bindScriptFunc(string name, GsNativeFn fn)
     {
         return bindScriptFunc(name, fn, null);
@@ -139,10 +145,10 @@ class BaseGame: Application
         bindScriptFunc("queueUserEvent", &vmQueueUserEvent, this);
         bindScriptFunc("send", &vmSend, this);
         
-        //gsEventHandlerArgs[0] = this;
-        
         scriptProps = vm.createObject();
         vm.set("game", gsObject(scriptProps));
+        scriptEventHandlerArgs[0] = gsObject(scriptProps);
+        
         bindScriptProp("configFilename", gsString(configFilename));
         bindScriptProp("logLevel", gsNumber(logLevel));
         GsDynamic[] gsArgs;
@@ -244,23 +250,21 @@ class BaseGame: Application
         }
     }
     
-    string scriptString(GsDynamic value)
+    /// Converts a GsDynamic value to a temporary string that lives till the next frame.
+    string toTempString(GsDynamic value)
     {
         return gsToString(&tempScriptArena, value);
     }
     
-    /++
     /// Calls script event handler, if it exists.
     void triggerScriptEvent(string name, GsDynamic[] args)
     {
-        GsDynamic* eventHandler = name in gsProperties;
-        if (eventHandler)
+        GsDynamic handler = gsObjGet(scriptProps, name);
+        if (handler.type == GsDynamicType.String)
         {
-            if (eventHandler.type == GsDynamicType.String)
-                vm.call(eventHandler.asString, args);
+            vm.call(gsToString(null, handler), args);
         }
     }
-    ++/
     
     /**
      * Called every frame to update game logic.
@@ -273,8 +277,11 @@ class BaseGame: Application
         if (activeWorld)
             activeWorld.update(t);
         
-        //gsEventHandlerArgs[1] = GsDynamic(t.delta);
-        //triggerScriptEvent("onUpdate", gsEventHandlerArgs[0..2]);
+        if (scriptEventsEnabled)
+        {
+            scriptEventHandlerArgs[1] = gsNumber(t.delta);
+            triggerScriptEvent("onUpdate", scriptEventHandlerArgs[0..2]);
+        }
         
         tempScriptArena.reset();
     }
@@ -284,8 +291,11 @@ class BaseGame: Application
      */
     override void onKeyDown(int key)
     {
-        //gsEventHandlerArgs[1] = GsDynamic(key);
-        //triggerScriptEvent("onKeyDown", gsEventHandlerArgs[0..2]);
+        if (scriptEventsEnabled)
+        {
+            scriptEventHandlerArgs[1] = gsNumber(key);
+            triggerScriptEvent("onKeyDown", scriptEventHandlerArgs[0..2]);
+        }
     }
 }
 
@@ -296,7 +306,7 @@ GsDynamic vmLog(void* self, GsDynamic[] args)
     if (game is null)
         return GsDynamic();
     auto logLevel = cast(LogLevel)cast(uint)args[1].asNumber;
-    auto message = game.scriptString(args[2]);
+    auto message = game.toTempString(args[2]);
     log(logLevel, message);
     return GsDynamic();
 }
@@ -307,7 +317,7 @@ GsDynamic vmLogDebug(void* self, GsDynamic[] args)
     BaseGame game = cast(BaseGame)self;
     if (game is null)
         return GsDynamic();
-    auto message = game.scriptString(args[1]);
+    auto message = game.toTempString(args[1]);
     logDebug(message);
     return GsDynamic();
 }
@@ -318,7 +328,7 @@ GsDynamic vmLogInfo(void* self, GsDynamic[] args)
     BaseGame game = cast(BaseGame)self;
     if (game is null)
         return GsDynamic();
-    auto message = game.scriptString(args[1]);
+    auto message = game.toTempString(args[1]);
     logInfo(message);
     return GsDynamic();
 }
@@ -329,7 +339,7 @@ GsDynamic vmLogWarning(void* self, GsDynamic[] args)
     BaseGame game = cast(BaseGame)self;
     if (game is null)
         return GsDynamic();
-    auto message = game.scriptString(args[1]);
+    auto message = game.toTempString(args[1]);
     logWarning(message);
     return GsDynamic();
 }
@@ -340,7 +350,7 @@ GsDynamic vmLogError(void* self, GsDynamic[] args)
     BaseGame game = cast(BaseGame)self;
     if (game is null)
         return GsDynamic();
-    auto message = game.scriptString(args[1]);
+    auto message = game.toTempString(args[1]);
     logError(message);
     return GsDynamic();
 }
@@ -351,7 +361,7 @@ GsDynamic vmLogFatalError(void* self, GsDynamic[] args)
     BaseGame game = cast(BaseGame)self;
     if (game is null)
         return GsDynamic();
-    auto message = game.scriptString(args[1]);
+    auto message = game.toTempString(args[1]);
     logFatalError(message);
     return GsDynamic();
 }
