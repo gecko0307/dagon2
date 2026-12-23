@@ -25,120 +25,121 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 */
+
 module gscript.serializer;
 
-import std.conv;
-import std.utf;
+import core.stdc.stdlib;
+import core.stdc.string;
 
+import gscript.arena;
+import gscript.vec;
+import gscript.strutil;
 import gscript.instructions;
 import gscript.dynamic;
 
-enum GSIR_MAGIC = "GSIR";
+enum string GSIR_MAGIC = "GSIR";
 enum int GSIR_VERSION = 100;
 
-ubyte[] saveBytecode(GsInstruction[] instructions)
+/// Writes the bytecode (the "GSIR" format) into the buffer.
+void gsSaveBytecode(GsInstruction[] instructions, Vec!ubyte* buffer)
 {
-    ubyte[] buffer;
-    buffer ~= cast(ubyte[])(GSIR_MAGIC);
-    
-    int ver = GSIR_VERSION;
-    buffer ~= (cast(ubyte*)&ver)[0 .. int.sizeof];
-    
-    foreach(instr; instructions)
-    {
-        buffer ~= cast(ubyte)instr.type;
+    buffer.appendAll(cast(const(ubyte)[])GSIR_MAGIC);
 
-        auto operandType = instr.operandType;
-        buffer ~= operandType;
+    int ver = GSIR_VERSION;
+    buffer.appendAll((cast(ubyte*)&ver)[0 .. int.sizeof]);
+
+    for (size_t k = 0; k < instructions.length; k++)
+    {
+        GsInstruction* instr = &instructions[k];
+        buffer.append(cast(ubyte)instr.type);
+
+        GsOperandType operandType = gsOperandType(instr);
+        buffer.append(cast(ubyte)operandType);
         if (operandType == GsOperandType.Double)
         {
             double val = instr.operand.asNumber;
-            buffer ~= (cast(ubyte*)&val)[0 .. double.sizeof];
+            buffer.appendAll((cast(ubyte*)&val)[0 .. double.sizeof]);
         }
         else if (operandType == GsOperandType.String)
         {
-            auto str = instr.operand.asString;
-            auto len = cast(uint)str.length;
-            buffer ~= (cast(ubyte*)&len)[0 .. uint.sizeof];
-            buffer ~= cast(ubyte[])str;
+            string str = instr.operand.asString;
+            uint len = cast(uint)str.length;
+            buffer.appendAll((cast(ubyte*)&len)[0 .. uint.sizeof]);
+            buffer.appendAll(cast(const(ubyte)[])str);
         }
     }
-    
-    return buffer;
 }
 
-GsInstruction[] loadBytecode(ubyte[] code)
+/// Reads bytecode. The strings are copied into the arena. Returns false if the data is not valid.
+bool gsLoadBytecode(Arena* arena, const(ubyte)[] code, GsInstruction[]* result)
 {
-    GsInstruction[] instructions;
-    
-    size_t i = 0;
+    Vec!GsInstruction instructions;
+    instructions.arena = arena;
 
     if (code.length < 4 + int.sizeof)
-        throw new Exception("Invalid or corrupted IR file");
+        return false;
 
-    string magic = cast(string)code[0 .. 4];
-    if (magic != GSIR_MAGIC)
-        throw new Exception("Not a GSIR file");
+    if (!strEq(cast(const(char)[])code[0 .. 4], GSIR_MAGIC))
+        return false;
 
-    i = 4;
+    size_t i = 4;
 
-    int ver = *cast(int*)(code.ptr + i);
+    int ver;
+    memcpy(&ver, code.ptr + i, int.sizeof);
     i += int.sizeof;
 
     if (ver != GSIR_VERSION)
-        throw new Exception("Unsupported IR version");
+        return false;
 
     while (i < code.length)
     {
         if (i + 2 > code.length)
             break;
 
-        auto type = cast(GsInstructionType)code[i++];
-        auto operandType = cast(GsOperandType)code[i++];
+        GsInstructionType type = cast(GsInstructionType)code[i++];
+        GsOperandType operandType = cast(GsOperandType)code[i++];
 
-        GsDynamic operand;
+        GsDynamic operand = gsNull();
 
-        final switch(operandType)
+        if (operandType == GsOperandType.Double)
         {
-            case GsOperandType.Double:
-                static if (double.sizeof == 8)
-                {
-                    if (i + 8 > code.length)
-                        break;
+            if (i + 8 > code.length)
+                return false;
 
-                    double val;
-                    ubyte[8] bytes = code[i .. i+8];
-                    val = *cast(double*)bytes.ptr;
-                    i += 8;
+            double val;
+            memcpy(&val, code.ptr + i, 8);
+            i += 8;
 
-                    operand = GsDynamic(val);
-                }
-                break;
-
-            case GsOperandType.String:
-                if (i + 4 > code.length)
-                    break;
-
-                uint len = *cast(uint*)(code.ptr + i);
-                i += 4;
-
-                if (i + len > code.length)
-                    break;
-
-                string str = cast(string)(code[i .. i + len]);
-                validate(str);
-
-                operand = GsDynamic(str);
-                i += len;
-                break;
-
-            case GsOperandType.None:
-                operand = GsDynamic();
-                break;
+            operand = gsNumber(val);
         }
+        else if (operandType == GsOperandType.String)
+        {
+            if (i + 4 > code.length)
+                return false;
 
-        instructions ~= GsInstruction(type, operand);
+            uint len;
+            memcpy(&len, code.ptr + i, 4);
+            i += 4;
+
+            if (len > code.length || i + len > code.length)
+                return false;
+
+            const(char)[] raw = cast(const(char)[])code[i .. i + len];
+            if (!utf8Valid(raw))
+                return false;
+
+            operand = gsString(arena.store(raw));
+            i += len;
+        }
+        else if (operandType != GsOperandType.None)
+            return false;
+
+        GsInstruction instr;
+        instr.type = type;
+        instr.operand = operand;
+        instructions.append(instr);
     }
 
-    return instructions;
+    *result = instructions.slice();
+    return true;
 }

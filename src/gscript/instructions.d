@@ -25,10 +25,8 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 */
-module gscript.instructions;
 
-import std.conv;
-import std.traits;
+module gscript.instructions;
 
 import gscript.dynamic;
 
@@ -84,8 +82,8 @@ enum GsInstructionType: ubyte
     LOAD_ARGS = 47,    // LOAD_ARGS          - push all available arguments as an array slice onto the stack
     SPAWN = 48,        // SPAWN N            - pop a subroutine name and spawn a new thread that runs this subroutine
     AWAIT = 49,        // AWAIT              - pop a thread object and wait until it yields or terminates
-    SYNC = 50,         // SYNC               
-    YIELD = 51,        // YIELD              
+    SYNC = 50,         // SYNC
+    YIELD = 51,        // YIELD
     BORROW = 52,       // BORROW             - pop a value, set its owner to the current thread, and push back
     ESCAPE = 53,       // ESCAPE             - pop a value, set its owner to the main thread, and push back
     ARRAY_DEF = 54,
@@ -118,7 +116,9 @@ enum GsInstructionType: ubyte
     VNORM = 81,         // pop a vector and push its normal
     VDOT = 82,          // pop two vectors and push their dot-product
     VCROSS = 83,        // pop two vectors and push their cross-product
-    VDIST = 84          // pop two vectors and push the distance between them
+    VDIST = 84,         // pop two vectors and push the distance between them
+    CONV = 85,          // CONV "T" - pops a value, converts it to the given type and pushes
+    CHR = 86            //
 }
 
 enum GsOperandType: ubyte
@@ -132,29 +132,13 @@ struct GsInstruction
 {
     GsInstructionType type;
     GsDynamic operand;
-    
-    GsOperandType operandType()
-    {
-        if (operand.type == GsDynamicType.Null)
-            return GsOperandType.None;
-        else if (operand.type == GsDynamicType.String)
-            return GsOperandType.String;
-        else if (operand.type == GsDynamicType.Number)
-            return GsOperandType.Double;
-        else
-            return GsOperandType.None;
-    }
-    
-    string toString()
-    {
-        if (operand.type == GsDynamicType.Null)
-            return type.to!string;
-        else
-        {
-            if (operand.type == GsDynamicType.String)
-                return type.to!string ~ " \"" ~ operand.to!string ~ "\"";
-            else
-                return type.to!string ~ " " ~ operand.to!string;
-        }
-    }
+}
+
+GsOperandType gsOperandType(GsInstruction* i)
+{
+    if (i.operand.type == GsDynamicType.String)
+        return GsOperandType.String;
+    else if (i.operand.type == GsDynamicType.Number)
+        return GsOperandType.Double;
+    return GsOperandType.None;
 }

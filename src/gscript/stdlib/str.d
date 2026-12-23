@@ -25,91 +25,105 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 */
+
 module gscript.stdlib.str;
 
-import std.array;
-import std.ascii;
-import std.conv;
-
 import gscript.arena;
+import gscript.strutil;
 import gscript.dynamic;
 import gscript.vm;
 
-class GsGlobalStr: GsArenaObject
+/// The `string` object.
+GsPlainObject* gsCreateStr(Arena* arena)
 {
-    this(GsArena arena)
+    GsPlainObject* o = gsNewPlainObject(arena);
+    gsSetNative(o, "format", &strFormat, arena);
+    return o;
+}
+
+// string.format("text %0 and %1", a, b): substitutes the arguments by index. "%%" is a percent sign.
+private GsDynamic strFormat(void* self, GsDynamic[] args)
+{
+    Arena* arena = cast(Arena*)self;
+    if (args.length < 2)
+        return gsNumber(0);
+
+    if (args[1].type != GsDynamicType.String)
+        return gsNumber(0);
+
+    string str = args[1].asString;
+
+    if (args.length == 2)
+        return gsString(str);
+
+    GsDynamic[] formatArgs = args[1 .. $];
+
+    StrBuf output;
+    size_t digitsStart = 0;
+    size_t digitsEnd = 0;
+    bool expectIndex = false;
+
+    for (size_t i = 0; i < str.length; i++)
     {
-        super(arena);
-        set("format", GsDynamic(&mFormat));
-    }
-    
-    GsDynamic mFormat(GsDynamic[] args)
-    {
-        if (args.length < 1)
-            return GsDynamic(0);
-
-        if (args[1].type != GsDynamicType.String)
-            return GsDynamic(0);
-        
-        string str = args[1].asString;
-        
-        if (args.length == 2)
-            return GsDynamic(str);
-
-        auto formatArgs = args[1..$];
-
-        auto appOutput = appender!string();
-        auto appIndex = appender!string();
-        bool expectIndex = false;
-
-        foreach(i, c; str)
+        char c = str[i];
+        if (expectIndex && !charIsDigit(c))
         {
-            if (c == '%')
+            // The index is complete (it may be empty)
+            expectIndex = false;
+            if (digitsEnd == digitsStart)
             {
-                if (expectIndex)
-                {
-                    expectIndex = false;
-                    appOutput.put(c);
-                }
-                else
-                {
-                    expectIndex = true;
-                    appIndex = appIndex.init;
-                }
-            }
-            else if (isDigit(c))
-            {
-                if (expectIndex)
-                    appIndex.put(c);
-                else
-                    appOutput.put(c);
+                // "%%" is a percent sign; "%" and something else is written as it is
+                output.putc('%');
+                if (c == '%')
+                    continue;
             }
             else
             {
-                if (expectIndex)
+                ulong index = 0;
+                parseUlong(str[digitsStart .. digitsEnd], 10, &index);
+                if (index + 1 < formatArgs.length)
                 {
-                    expectIndex = false;
-                    string data = appIndex.data;
-                    // TODO: check if data is number
-                    size_t index = to!size_t(data);
-                    // TODO: check if index is valid
-                    appOutput.put(formatArgs[index + 1].toString);
+                    gsAppendValue(&output, formatArgs[cast(size_t)index + 1]);
                 }
-
-                appOutput.put(c);
+                else
+                {
+                    output.putc('%');
+                    output.put(str[digitsStart .. digitsEnd]);
+                }
             }
         }
 
-        if (expectIndex)
+        if (c == '%')
         {
-            expectIndex = false;
-            string data = appIndex.data;
-            // TODO: check if data is number
-            size_t index = to!size_t(data);
-            // TODO: check if index is valid
-            appOutput.put(formatArgs[index + 1].toString);
+            expectIndex = true;
+            digitsStart = i + 1;
+            digitsEnd = i + 1;
         }
-
-        return GsDynamic(appOutput.data);
+        else if (charIsDigit(c) && expectIndex)
+            digitsEnd = i + 1;
+        else
+            output.putc(c);
     }
+
+    if (expectIndex)
+    {
+        if (digitsEnd == digitsStart)
+            output.putc('%');
+        else
+        {
+            ulong index = 0;
+            parseUlong(str[digitsStart .. digitsEnd], 10, &index);
+            if (index + 1 < formatArgs.length)
+                gsAppendValue(&output, formatArgs[cast(size_t)index + 1]);
+            else
+            {
+                output.putc('%');
+                output.put(str[digitsStart .. digitsEnd]);
+            }
+        }
+    }
+
+    string result = arena.store(output.str());
+    output.free();
+    return gsString(result);
 }

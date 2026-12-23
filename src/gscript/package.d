@@ -25,13 +25,18 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 */
+
 module gscript;
 
 public
 {
     import gscript.arena;
+    import gscript.codegen;
+    import gscript.compiler;
     import gscript.dynamic;
     import gscript.instructions;
-    import gscript.vm;
+    import gscript.lexer;
+    import gscript.parser;
     import gscript.serializer;
+    import gscript.vm;
 }

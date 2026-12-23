@@ -25,55 +25,65 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 */
-module gscript.stdlib.lib;
 
-import std.stdio;
-import std.array;
-import std.ascii;
-import std.conv;
-import std.file;
+module gscript.stdlib.lib;
 
 import gscript.arena;
 import gscript.dynamic;
+import gscript.instructions;
 import gscript.vm;
 import gscript.serializer;
+import gscript.sysutil;
 
-class GsGlobalLibrarian: GsArenaObject
+/// The `lib` object: loads compiled libraries (.gsc) and runs them in a new thread.
+GsPlainObject* gsCreateLibrarian(GsVirtualMachine* vm)
 {
-    GsVirtualMachine vm;
-    
-    this(GsVirtualMachine vm)
+    GsPlainObject* o = gsNewPlainObject(&vm.heap);
+    gsSetNative(o, "load", &libLoad, vm);
+    gsSetNative(o, "run", &libRun, vm);
+    return o;
+}
+
+private GsDynamic libLoad(void* self, GsDynamic[] args)
+{
+    GsVirtualMachine* vm = cast(GsVirtualMachine*)self;
+    if (args.length < 2)
+        return gsNumber(0);
+
+    if (args[1].type != GsDynamicType.String)
+        return gsNumber(0);
+
+    string libFilename = vm.heap.store(args[1].asString);
+
+    string code;
+    if (!gsReadFile(&vm.heap, libFilename, &code))
     {
-        super(vm.heap);
-        this.vm = vm;
-        set("load", GsDynamic(&mLoad));
-        set("run", GsDynamic(&mRun));
+        gsWrite("Cannot read library ");
+        gsWriteLine(libFilename);
+        return gsNumber(0);
     }
-    
-    GsDynamic mLoad(GsDynamic[] args)
+
+    GsInstruction[] instructions;
+    if (!gsLoadBytecode(&vm.heap, cast(const(ubyte)[])code, &instructions))
     {
-        if (args.length < 2)
-            return GsDynamic(0);
-        
-        if (args[1].type != GsDynamicType.String)
-            return GsDynamic(0);
-        
-        string libFilename = args[1].asString;
-        
-        ubyte[] code = cast(ubyte[])std.file.read(libFilename);
-        auto instructions = loadBytecode(code);
-        GsLibrary lib = arena.create!GsLibrary(libFilename);
-        lib.load(instructions);
-        
-        return GsDynamic(lib);
+        gsWrite("Not a valid GScript bytecode file: ");
+        gsWriteLine(libFilename);
+        return gsNumber(0);
     }
-    
-    GsDynamic mRun(GsDynamic[] args)
-    {
-        if (args.length < 2)
-            return GsDynamic(0);
-        
-        GsLibrary lib = cast(GsLibrary)args[1].asObject;
-        return vm.spawn(lib);
-    }
+
+    GsLibrary* lib = gsNewLibrary(&vm.heap, libFilename);
+    gsLibraryLoad(lib, instructions);
+    return gsObject(&lib.base);
+}
+
+private GsDynamic libRun(void* self, GsDynamic[] args)
+{
+    GsVirtualMachine* vm = cast(GsVirtualMachine*)self;
+    if (args.length < 2)
+        return gsNumber(0);
+
+    if (args[1].type != GsDynamicType.Object || args[1].asObject.kind != GsObjectKind.Library)
+        return gsNumber(0);
+
+    return vm.spawn(cast(GsLibrary*)args[1].asObject);
 }

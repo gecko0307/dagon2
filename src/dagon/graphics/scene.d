@@ -59,7 +59,7 @@ import gscript;
  * The `Scene` class provides methods for creating entities,
  * cameras, and lights.
  */
-class Scene: Owner, GsObject
+class Scene: Owner
 {
     /// GPU object.
     GPU gpu;
@@ -217,6 +217,7 @@ class Scene: Owner, GsObject
         return light;
     }
     
+    /++
     ///
     GsDynamic gsEntityByName(GsDynamic[] args)
     {
@@ -296,4 +297,5 @@ class Scene: Owner, GsObject
     {
         // No-op
     }
+    ++/
 }

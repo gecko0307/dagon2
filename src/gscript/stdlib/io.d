@@ -25,139 +25,130 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 */
+
 module gscript.stdlib.io;
 
-import std.stdio;
-import std.file;
-
 import gscript.arena;
+import gscript.strutil;
 import gscript.dynamic;
 import gscript.vm;
+import gscript.sysutil;
 
-class GsGlobalIO: GsArenaObject
+/// The `io` object: console and file input/output.
+GsPlainObject* gsCreateIO(Arena* arena)
 {
-    this(GsArena arena)
+    GsPlainObject* o = gsNewPlainObject(arena);
+    gsSetNative(o, "write", &ioWrite, arena);
+    gsSetNative(o, "writeln", &ioWriteln, arena);
+    gsSetNative(o, "readln", &ioReadln, arena);
+    gsSetNative(o, "writeFile", &ioWriteFile, arena);
+    gsSetNative(o, "readFile", &ioReadFile, arena);
+    gsSetNative(o, "fileExists", &ioFileExists, arena);
+    gsSetNative(o, "fileModificationTime", &ioFileModificationTime, arena);
+    return o;
+}
+
+private void writeValues(GsDynamic[] args)
+{
+    for (size_t i = 1; i < args.length; i++)
     {
-        super(arena);
-        set("write", GsDynamic(&mWrite));
-        set("writeln", GsDynamic(&mWriteln));
-        set("readln", GsDynamic(&mReadln));
-        set("writeFile", GsDynamic(&mWriteFile));
-        set("readFile", GsDynamic(&mReadFile));
-        set("fileExists", GsDynamic(&mFileExists));
-        set("fileModificationTime", GsDynamic(&mFileModificationTime));
-    }
-    
-    GsDynamic mWrite(GsDynamic[] args)
-    {
-        if (args.length < 1)
-            return GsDynamic(0);
-        
-        foreach(v; args[1..$])
+        if (args[i].type == GsDynamicType.String)
+            gsWrite(args[i].asString);
+        else
         {
-            std.stdio.write(v);
+            StrBuf b;
+            gsAppendValue(&b, args[i]);
+            gsWrite(b.str());
+            b.free();
         }
-        
-        return GsDynamic(1);
     }
-    
-    GsDynamic mWriteln(GsDynamic[] args)
+}
+
+private GsDynamic ioWrite(void* self, GsDynamic[] args)
+{
+    if (args.length < 1)
+        return gsNumber(0);
+
+    writeValues(args);
+    return gsNumber(1);
+}
+
+private GsDynamic ioWriteln(void* self, GsDynamic[] args)
+{
+    if (args.length < 1)
+        return gsNumber(0);
+
+    writeValues(args);
+    gsWriteChar('\n');
+    return gsNumber(1);
+}
+
+private GsDynamic ioReadln(void* self, GsDynamic[] args)
+{
+    Arena* arena = cast(Arena*)self;
+    return gsString(gsReadLine(arena));
+}
+
+private GsDynamic ioWriteFile(void* self, GsDynamic[] args)
+{
+    Arena* arena = cast(Arena*)self;
+    if (args.length < 3)
+        return gsNumber(0);
+
+    if (args[1].type != GsDynamicType.String)
+        return gsNumber(0);
+
+    string filename = args[1].asString;
+    string data = gsToString(arena, args[2]);
+
+    if (!gsWriteFile(arena, filename, data))
+        return gsNumber(0);
+    return gsNumber(1);
+}
+
+private GsDynamic ioReadFile(void* self, GsDynamic[] args)
+{
+    Arena* arena = cast(Arena*)self;
+    if (args.length < 2)
+        return gsNumber(0);
+
+    if (args[1].type != GsDynamicType.String)
+        return gsNumber(0);
+
+    string filename = args[1].asString;
+    string data = "";
+    if (!gsReadFile(arena, filename, &data))
     {
-        if (args.length < 1)
-            return GsDynamic(0);
-        
-        foreach(v; args[1..$])
-        {
-            std.stdio.write(v);
-        }
-        
-        std.stdio.write('\n');
-        
-        return GsDynamic(1);
+        gsWrite("Cannot read file ");
+        gsWriteLine(filename);
+        return gsString("");
     }
-    
-    GsDynamic mReadln(GsDynamic[] args)
-    {
-        return GsDynamic(std.stdio.readln());
-    }
-    
-    GsDynamic mWriteFile(GsDynamic[] args)
-    {
-        if (args.length < 1)
-            return GsDynamic(0);
+    return gsString(data);
+}
 
-        if (args[1].type != GsDynamicType.String)
-            return GsDynamic(0);
-        
-        string filename = args[1].asString;
-        
-        if (args.length == 2)
-            return GsDynamic(0);
+private GsDynamic ioFileExists(void* self, GsDynamic[] args)
+{
+    Arena* arena = cast(Arena*)self;
+    if (args.length < 2)
+        return gsNumber(0);
 
-        string data = args[2].asString;
+    if (args[1].type != GsDynamicType.String)
+        return gsNumber(0);
 
-        try
-        {
-            std.file.write(filename, data);
-        }
-        catch(FileException e)
-        {
-            writeln(e.msg);
-            return GsDynamic(0);
-        }
-        
-        return GsDynamic(1);
-    }
-    
-    GsDynamic mReadFile(GsDynamic[] args)
-    {
-        if (args.length < 1)
-            return GsDynamic(0);
+    return gsBool(gsFileExists(arena, args[1].asString));
+}
 
-        if (args[1].type != GsDynamicType.String)
-            return GsDynamic(0);
-        
-        string filename = args[1].asString;
-        string data = "";
+private GsDynamic ioFileModificationTime(void* self, GsDynamic[] args)
+{
+    Arena* arena = cast(Arena*)self;
+    if (args.length < 2)
+        return gsNumber(0);
 
-        try
-        {
-            data = std.file.readText(filename);
-        }
-        catch(FileException e)
-        {
-            writeln(e.msg);
-            return GsDynamic(data);
-        }
-        
-        return GsDynamic(data);
-    }
-    
-    GsDynamic mFileExists(GsDynamic[] args)
-    {
-        if (args.length < 1)
-            return GsDynamic(0);
+    if (args[1].type != GsDynamicType.String)
+        return gsNumber(0);
 
-        if (args[1].type != GsDynamicType.String)
-            return GsDynamic(0);
-        
-        string filename = args[1].asString;
-        
-        return GsDynamic(exists(filename));
-    }
-    
-    GsDynamic mFileModificationTime(GsDynamic[] args)
-    {
-        if (args.length < 1)
-            return GsDynamic(0);
-
-        if (args[1].type != GsDynamicType.String)
-            return GsDynamic(0);
-        
-        string filename = args[1].asString;
-        
-        auto st = timeLastModified(filename);
-        double ts = cast(double)st.toUnixTime();
-        return GsDynamic(ts);
-    }
+    long t;
+    if (!gsFileMtime(arena, args[1].asString, &t))
+        return gsNumber(0);
+    return gsNumber(cast(double)t);
 }

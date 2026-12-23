@@ -25,580 +25,1106 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 */
+
 module gscript.vm;
 
-import std.stdio;
-import std.conv;
-import std.traits;
-import std.algorithm;
-import std.array;
-import std.ascii;
-
-import dlib.core.memory;
-import dlib.core.ownership;
-import dlib.container.array;
-import dlib.container.dict;
+import std.math;
+import core.stdc.stdlib;
+import core.stdc.string;
 
 import gscript.arena;
+import gscript.vec;
+import gscript.dict;
+import gscript.strutil;
 import gscript.instructions;
 import gscript.dynamic;
+import gscript.math;
+import gscript.sysutil;
 import gscript.stdlib.builtins;
 import gscript.stdlib.lib;
 import gscript.stdlib.str;
 import gscript.stdlib.io;
 import gscript.stdlib.time;
-import gscript.math;
 
-interface GsObject
+/**
+ * The GScript virtual machine (freestanding version).
+ *
+ * Objects are structs that start with a GsObject header; their kind says which struct it is.
+ * Everything lives in arenas: the VM heap (shared) and one heap per thread (for thread-local data).
+ */
+
+enum size_t GS_MAX_CALL_DEPTH = 256;
+enum size_t GS_STACK_SIZE = 256;
+enum size_t GS_MAX_PARAMS = 128;
+enum size_t GS_MAX_LOCALS = 128;
+
+// Objects
+
+/// A dictionary object with an optional prototype. This is what script objects and standard library objects are.
+struct GsPlainObject
 {
-    GsDynamic get(string key);
-    void set(string key, GsDynamic value);
-    bool contains(string key);
-    void setPrototype(GsObject);
-    
-    final GsDynamic opIndex(string key)
-    {
-        if (contains(key))
-            return get(key);
-        else
-            return GsDynamic();
-    }
-    
-    final T opIndexAssign(T)(T value, string key)
-    {
-        set(key, GsDynamic(value));
-        return value;
-    }
+    GsObject base;
+    Arena* arena;
+    GsObject* prototype;
+    StrDict!GsDynamic storage;
 }
 
-class GsArenaObject: GsObject
+GsPlainObject* gsNewPlainObject(Arena* arena)
 {
-    GsArena arena;
-    GsObject prototype;
-    Dict!(GsDynamic, string) storage;
-    
-    this(GsArena arena)
-    {
-        this.arena = arena;
-        storage = dict!(GsDynamic, string);
-    }
-    
-    ~this()
-    {
-        Delete(storage);
-    }
-    
-    GsDynamic get(string key)
-    {
-        auto v = key in storage;
-        if (v)
-            return *v;
-        else
-        {
-            if (prototype)
-                return prototype.get(key);
-            else
-                return GsDynamic();
-        }
-    }
-    
-    void set(string key, GsDynamic value)
-    {
-        storage[key] = value;
-    }
-    
-    bool contains(string key)
-    {
-        if ((key in storage) !is null)
-            return true;
-        else
-        {
-            if (prototype)
-                return prototype.contains(key);
-            else
-                return false;
-        }
-    }
-    
-    void setPrototype(GsObject proto)
-    {
-        prototype = proto;
-    }
+    GsPlainObject* o = arena.create!GsPlainObject();
+    o.base.kind = GsObjectKind.Plain;
+    o.arena = arena;
+    o.prototype = null;
+    o.storage.arena = arena;
+    return o;
+}
+
+/// Binds a native function to a pointer and stores it in the object as a method.
+void gsSetNative(GsPlainObject* o, string key, GsNativeFn fn, void* self)
+{
+    o.storage.set(key, gsNativeMethod(gsBind(o.arena, fn, self)));
 }
 
 struct GsCallFrame
 {
     string name;
-    GsDynamic[128] parameters;
-    GsDynamic[128] localVariables;
+    GsDynamic[GS_MAX_PARAMS] parameters;
+    GsDynamic[GS_MAX_LOCALS] localVariables;
     size_t numParameters;
     size_t returnAddress;
-    GsLibrary returnLibrary;
+    GsLibrary* returnLibrary;
 }
 
-class GsLibrary: Owner, GsObject
+struct GsLibrary
 {
+    GsObject base;
+    Arena* arena;
     string name;
     GsInstruction[] instructions;     // Program code
-    Dict!(size_t, string) jumpTable;  // Function table mapping names to instruction indices
+    StrDict!size_t jumpTable;         // Function table mapping names to instruction indices
     GsDynamic[128] rootVariables;     // Global (root-scope) variables
-    
-    this(string name, Owner owner = null)
+}
+
+GsLibrary* gsNewLibrary(Arena* arena, string name)
+{
+    GsLibrary* lib = arena.create!GsLibrary();
+    lib.base.kind = GsObjectKind.Library;
+    lib.arena = arena;
+    lib.name = name;
+    lib.jumpTable.arena = arena;
+    for (size_t i = 0; i < 128; i++)
+        lib.rootVariables[i] = gsNull();
+    return lib;
+}
+
+void gsLibraryLoad(GsLibrary* lib, GsInstruction[] instructions)
+{
+    lib.instructions = instructions;
+    for (size_t i = 0; i < instructions.length; i++)
     {
-        super(owner);
-        this.name = name;
-        jumpTable = dict!(size_t, string);
-    }
-    
-    ~this()
-    {
-        Delete(jumpTable);
-    }
-    
-    void load(GsInstruction[] instructions)
-    {
-        this.instructions = instructions;
-        
-        // Populate the function table with label indices
-        foreach(i, instrunction; instructions)
-        {
-            if (instrunction.type == GsInstructionType.LABEL)
-            {
-                jumpTable[instrunction.operand.asString] = i;
-            }
-        }
-    }
-    
-    GsDynamic get(string key)
-    {
-        auto v = key in jumpTable;
-        if (v)
-        {
-            GsDynamic fun = GsDynamic(key);
-            fun.hintBits |= GsSemanticsHint.LibraryFunctionBit;
-            return fun;
-        }
-        else
-            return GsDynamic();
-    }
-    
-    void set(string key, GsDynamic value)
-    {
-        // No-op
-    }
-    
-    bool contains(string key)
-    {
-        return (key in jumpTable) !is null;
-    }
-    
-    void setPrototype(GsObject proto)
-    {
-        // No-op
+        if (instructions[i].type == GsInstructionType.LABEL)
+            lib.jumpTable.set(instructions[i].operand.asString, i);
     }
 }
 
-class GsVirtualMachine: Owner, GsObject
+enum GsThreadStatus
 {
-    Dict!(GsDynamic, string) globals; // Built-in variables
-    
-    GsLibrary mainLibrary;
-    
-    // Standard library
-    GsGlobalLibrarian globLibrarian;
-    GsGlobalBuiltins globBuiltins;
-    GsGlobalStr globStr;
-    GsGlobalIO globIO;
-    GsGlobalTime globTime;
-    
-    GsArena heap;
-    
-    Array!GsThread threads;
-    GsThread mainThread;
-    
-    GsThread currentThread;
-    
-    bool running = false;
-    
-    size_t numActiveThreads = 0;
-    
-    this(Owner owner = null)
+    Free = 0,    // Thread is idle and ready for running
+    Running = 1, // Thread is progressing
+    Paused = 2,  // Thread is paused
+    Waiting = 3, // Thread is waiting for output from another thread (spinlock)
+    Blocked = 4, // Thread is blocked via a synchronization primitive
+    Stopped = 5  // Thread has terminated execution
+}
+
+struct GsThread
+{
+    GsObject base;
+    GsVirtualMachine* vm;
+    GsObject* payload;
+    GsDynamic* stack;                          // Expression stack
+    GsCallFrame*[GS_MAX_CALL_DEPTH] frames;    // Call stack (frames are allocated when first needed)
+    size_t ip;                                 // Instruction pointer
+    size_t sp;                                 // Stack pointer
+    size_t cp;                                 // Call stack pointer
+    size_t callDepth;
+
+    Arena heap;                                // Isolated heap
+    GsLibrary* library;                        // Current library
+    GsCallFrame* callFrame;                    // Current call frame
+
+    GsThreadStatus status;
+    GsDynamic yieldValue;                      // Register for yielded/returned value
+
+    GsThread* prev;                            // Doubly linked list of threads
+    GsThread* next;
+
+    GsNativeBinding bindPauseFn;
+    GsNativeBinding bindResumeFn;
+    GsNativeBinding bindReleaseFn;
+
+    GsCallFrame* frameAt(size_t i)
     {
-        super(owner);
-        heap = New!GsArena(1024 * 10, this);
-        
-        mainLibrary = New!GsLibrary("main", this);
-        
-        globals = dict!(GsDynamic, string);
-        
-        globBuiltins = heap.create!GsGlobalBuiltins(heap);
-        globals["builtins"] = GsDynamic(globBuiltins);
-        
-        globLibrarian = heap.create!GsGlobalLibrarian(this);
-        globals["lib"] = GsDynamic(globLibrarian);
-        
-        globStr = heap.create!GsGlobalStr(heap);
-        globals["string"] = GsDynamic(globStr);
-        
-        globIO = heap.create!GsGlobalIO(heap);
-        globals["io"] = GsDynamic(globIO);
-        
-        globTime = heap.create!GsGlobalTime(heap);
-        globals["time"] = GsDynamic(globTime);
-        
-        globals["channel"] = GsDynamic(&bindCreateChannel);
-        
-        mainThread = New!GsThread(this);
-        mainThread.setPayload(this);
-        mainThread.library = mainLibrary;
-        mainThread.callFrame.name = mainLibrary.name;
-        threads.append(mainThread);
-        
-        foreach (i; 0..31)
+        if (frames[i] is null)
         {
-            auto idleThread = New!GsThread(this);
-            threads.append(idleThread);
+            GsCallFrame* f = cast(GsCallFrame*)calloc(1, GsCallFrame.sizeof);
+            if (f is null)
+                outOfMemory();
+            frames[i] = f;
+        }
+        return frames[i];
+    }
+
+    GsObject* asObject()
+    {
+        return &base;
+    }
+
+    void setPayload(GsObject* payload)
+    {
+        this.payload = payload;
+        gsObjSet(payload, "pause", gsNativeMethod(&bindPauseFn));
+        gsObjSet(payload, "resume", gsNativeMethod(&bindResumeFn));
+        gsObjSet(payload, "release", gsNativeMethod(&bindReleaseFn));
+        gsObjSet(payload, "running", gsNumber(0.0));
+    }
+
+    GsDynamic pop()
+    {
+        if (sp == 0)
+        {
+            vm.fatality("Stack underflow");
+            return gsNull();
+        }
+        sp--;
+        return stack[sp];
+    }
+
+    GsDynamic peek()
+    {
+        if (sp == 0)
+        {
+            vm.fatality("Stack is empty");
+            return gsNull();
+        }
+        return stack[sp - 1];
+    }
+
+    GsDynamic peekAt(size_t offset)
+    {
+        if (sp == 0 || offset >= sp)
+        {
+            vm.fatality("Stack is empty");
+            return gsNull();
+        }
+        return stack[sp - 1 - offset];
+    }
+
+    void push(GsDynamic value)
+    {
+        if (sp >= GS_STACK_SIZE)
+            vm.fatality("Stack overflow");
+        else
+        {
+            stack[sp] = value;
+            sp++;
         }
     }
-    
-    ~this()
+
+    GsObject* createObject()
     {
-        Delete(globals);
-        threads.free();
+        return &gsNewPlainObject(&heap).base;
     }
-    
-    // GsObject methods:
-    
-    GsDynamic get(string key)
+
+    GsDynamic[] createArray(size_t len)
     {
-        // TODO: move this to "global.thread" object
-        if (key == "numActiveThreads")
-            return GsDynamic(cast(double)numActiveThreads);
-        else if (key == "numThreads")
-            return GsDynamic(cast(double)threads.length);
-        
-        auto v = key in globals;
-        if (v)
-            return *v;
-        else
-            return GsDynamic();
+        return heap.createArray!GsDynamic(len);
+    }
+
+    void pause()
+    {
+        if (status == GsThreadStatus.Running)
+            status = GsThreadStatus.Paused;
+    }
+
+    void resume()
+    {
+        if (status == GsThreadStatus.Paused)
+            status = GsThreadStatus.Running;
+    }
+
+    void unlink()
+    {
+        if (prev !is null)
+            prev.next = next;
+        if (next !is null)
+            next.prev = prev;
+        prev = null;
+        next = null;
+    }
+
+    void finalize()
+    {
+        status = GsThreadStatus.Stopped;
+        if (payload !is null)
+            gsObjSet(payload, "running", gsNumber(0.0));
+        if (&this !is vm.mainThread)
+            unlink();
+    }
+
+    void start(size_t initialIp = 0, size_t initialCallDepth = 1)
+    {
+        if (status == GsThreadStatus.Free || status == GsThreadStatus.Stopped)
+        {
+            ip = initialIp;
+            sp = 0;
+            cp = 0;
+            callDepth = initialCallDepth;
+            status = GsThreadStatus.Running;
+            if (payload !is null)
+                gsObjSet(payload, "running", gsNumber(1.0));
+            yieldValue = gsNull();
+            callFrame = frameAt(0);
+        }
+    }
+}
+
+private GsDynamic threadBindPause(void* self, GsDynamic[] args)
+{
+    (cast(GsThread*)self).pause();
+    return gsNull();
+}
+
+private GsDynamic threadBindResume(void* self, GsDynamic[] args)
+{
+    (cast(GsThread*)self).resume();
+    return gsNull();
+}
+
+private GsDynamic threadBindRelease(void* self, GsDynamic[] args)
+{
+    GsThread* t = cast(GsThread*)self;
+    if (t !is t.vm.mainThread)
+        t.unlink();
+    t.status = GsThreadStatus.Free;
+    t.ip = 0;
+    t.sp = 0;
+    t.cp = 0;
+    t.callFrame = t.frameAt(0);
+    t.callDepth = 1;
+    t.payload = null;
+    t.yieldValue = gsNull();
+    t.heap.reset();
+    return gsNull();
+}
+
+GsThread* gsNewThread(GsVirtualMachine* vm)
+{
+    GsThread* t = cast(GsThread*)calloc(1, GsThread.sizeof);
+    if (t is null)
+        outOfMemory();
+    t.base.kind = GsObjectKind.Thread;
+    t.vm = vm;
+    t.stack = cast(GsDynamic*)calloc(GS_STACK_SIZE, GsDynamic.sizeof);
+    if (t.stack is null)
+        outOfMemory();
+    t.heap.setBlockSize(2048);
+    t.callDepth = 1;
+    t.status = GsThreadStatus.Free;
+    t.yieldValue = gsNull();
+    t.bindPauseFn.fn = &threadBindPause;
+    t.bindPauseFn.self = t;
+    t.bindResumeFn.fn = &threadBindResume;
+    t.bindResumeFn.self = t;
+    t.bindReleaseFn.fn = &threadBindRelease;
+    t.bindReleaseFn.self = t;
+    t.callFrame = t.frameAt(0);
+    return t;
+}
+
+void gsThreadDestroy(GsThread* t)
+{
+    for (size_t i = 0; i < GS_MAX_CALL_DEPTH; i++)
+        if (t.frames[i] !is null)
+            free(t.frames[i]);
+    free(t.stack);
+    t.heap.release();
+    free(t);
+}
+
+/// A bidirectional communication and synchronization primitive between threads.
+struct GsChannel
+{
+    GsObject base;
+    GsVirtualMachine* vm;
+    GsDynamic payload;
+    GsThread* producer;
+    GsThread* consumer;
+    GsNativeBinding sendFn;
+    GsNativeBinding receiveFn;
+}
+
+private GsDynamic channelSend(void* self, GsDynamic[] args)
+{
+    GsChannel* ch = cast(GsChannel*)self;
+    if (args.length < 2)
+        return gsNull();
+    if (ch.consumer !is null)
+    {
+        ch.consumer.status = GsThreadStatus.Running;
+        ch.consumer.push(args[1]);
+        ch.consumer = null;
+    }
+    else
+    {
+        ch.payload = args[1];
+        ch.vm.currentThread.status = GsThreadStatus.Blocked;
+        ch.producer = ch.vm.currentThread;
+    }
+    return gsNull();
+}
+
+private GsDynamic channelReceive(void* self, GsDynamic[] args)
+{
+    GsChannel* ch = cast(GsChannel*)self;
+    if (ch.producer !is null)
+    {
+        ch.producer.status = GsThreadStatus.Running;
+        ch.producer = null;
+        GsDynamic value = ch.payload;
+        ch.payload = gsNull();
+        return value;
+    }
+    else
+    {
+        ch.vm.currentThread.status = GsThreadStatus.Blocked;
+        ch.consumer = ch.vm.currentThread;
+    }
+    return gsNull();
+}
+
+private GsDynamic vmCreateChannel(void* self, GsDynamic[] args)
+{
+    GsVirtualMachine* vm = cast(GsVirtualMachine*)self;
+    GsChannel* ch = vm.heap.create!GsChannel();
+    ch.base.kind = GsObjectKind.Channel;
+    ch.vm = vm;
+    ch.payload = gsNull();
+    ch.sendFn.fn = &channelSend;
+    ch.sendFn.self = ch;
+    ch.receiveFn.fn = &channelReceive;
+    ch.receiveFn.self = ch;
+    return gsObject(&ch.base);
+}
+
+// Generic object access
+
+GsDynamic gsObjGet(GsObject* o, string key)
+{
+    switch (o.kind)
+    {
+        case GsObjectKind.Plain:
+        {
+            GsPlainObject* p = cast(GsPlainObject*)o;
+            for (int depth = 0; depth < 64 && p !is null; depth++)
+            {
+                GsDynamic* v = p.storage.find(key);
+                if (v !is null)
+                    return *v;
+                if (p.prototype is null)
+                    return gsNull();
+                if (p.prototype.kind != GsObjectKind.Plain)
+                    return gsObjGet(p.prototype, key);
+                p = cast(GsPlainObject*)p.prototype;
+            }
+            return gsNull();
+        }
+        case GsObjectKind.Library:
+        {
+            GsLibrary* lib = cast(GsLibrary*)o;
+            if (lib.jumpTable.contains(key))
+            {
+                GsDynamic fun = gsString(key);
+                fun.hintBits |= GsSemanticsHint.LibraryFunctionBit;
+                return fun;
+            }
+            return gsNull();
+        }
+        case GsObjectKind.Vm:
+        {
+            GsVirtualMachine* vm = cast(GsVirtualMachine*)o;
+            if (strEq(key, "numActiveThreads"))
+                return gsNumber(cast(double)vm.numActiveThreads);
+            else if (strEq(key, "numThreads"))
+                return gsNumber(cast(double)vm.threads.length);
+            GsDynamic* v = vm.globals.find(key);
+            if (v !is null)
+                return *v;
+            return gsNull();
+        }
+        case GsObjectKind.Thread:
+        {
+            GsThread* t = cast(GsThread*)o;
+            if (t.payload !is null)
+                return gsObjGet(t.payload, key);
+            return gsNull();
+        }
+        case GsObjectKind.Channel:
+        {
+            GsChannel* ch = cast(GsChannel*)o;
+            if (strEq(key, "send"))
+                return gsNativeMethod(&ch.sendFn);
+            else if (strEq(key, "receive"))
+                return gsNativeMethod(&ch.receiveFn);
+            return gsNull();
+        }
+        default:
+            return gsNull();
+    }
+}
+
+void gsObjSet(GsObject* o, string key, GsDynamic value)
+{
+    switch (o.kind)
+    {
+        case GsObjectKind.Plain:
+        {
+            GsPlainObject* p = cast(GsPlainObject*)o;
+            p.storage.set(key, value);
+            break;
+        }
+        case GsObjectKind.Vm:
+        {
+            GsVirtualMachine* vm = cast(GsVirtualMachine*)o;
+            vm.globals.set(key, value);
+            break;
+        }
+        case GsObjectKind.Thread:
+        {
+            GsThread* t = cast(GsThread*)o;
+            if (t.payload !is null)
+                gsObjSet(t.payload, key, value);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+bool gsObjContains(GsObject* o, string key)
+{
+    switch (o.kind)
+    {
+        case GsObjectKind.Plain:
+        {
+            GsPlainObject* p = cast(GsPlainObject*)o;
+            for (int depth = 0; depth < 64 && p !is null; depth++)
+            {
+                if (p.storage.contains(key))
+                    return true;
+                if (p.prototype is null)
+                    return false;
+                if (p.prototype.kind != GsObjectKind.Plain)
+                    return gsObjContains(p.prototype, key);
+                p = cast(GsPlainObject*)p.prototype;
+            }
+            return false;
+        }
+        case GsObjectKind.Library:
+        {
+            GsLibrary* lib = cast(GsLibrary*)o;
+            return lib.jumpTable.contains(key);
+        }
+        case GsObjectKind.Vm:
+        {
+            GsVirtualMachine* vm = cast(GsVirtualMachine*)o;
+            return vm.globals.contains(key);
+        }
+        case GsObjectKind.Thread:
+        {
+            GsThread* t = cast(GsThread*)o;
+            if (t.payload !is null)
+                return gsObjContains(t.payload, key);
+            return false;
+        }
+        case GsObjectKind.Channel:
+            return strEq(key, "send") || strEq(key, "receive");
+        default:
+            return false;
+    }
+}
+
+void gsObjSetPrototype(GsObject* o, GsObject* proto)
+{
+    switch (o.kind)
+    {
+        case GsObjectKind.Plain:
+            (cast(GsPlainObject*)o).prototype = proto;
+            break;
+        case GsObjectKind.Thread:
+        {
+            GsThread* t = cast(GsThread*)o;
+            if (t.payload !is null)
+                gsObjSetPrototype(t.payload, proto);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+// Equality
+
+bool gsEquals(GsDynamic a, GsDynamic b, int depth = 0)
+{
+    if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
+        return a.asNumber == b.asNumber;
+    if ((a.type == GsDynamicType.Error || a.type == GsDynamicType.String) &&
+        (b.type == GsDynamicType.Error || b.type == GsDynamicType.String))
+        return strEq(a.asString, b.asString);
+    if (a.type == GsDynamicType.Array && b.type == GsDynamicType.Array)
+    {
+        if (depth > 32 || a.asArray.length != b.asArray.length)
+            return false;
+        for (size_t i = 0; i < a.asArray.length; i++)
+            if (!gsEquals(a.asArray[i], b.asArray[i], depth + 1))
+                return false;
+        return true;
+    }
+    if (a.type == GsDynamicType.Null && b.type == GsDynamicType.Null)
+        return true;
+    if (a.type == GsDynamicType.Object && b.type == GsDynamicType.Object)
+        return a.asObject is b.asObject;
+    if (a.type == GsDynamicType.Vector && b.type == GsDynamicType.Vector)
+        return a.asVector.x == b.asVector.x && a.asVector.y == b.asVector.y &&
+               a.asVector.z == b.asVector.z && a.asVector.w == b.asVector.w;
+    if ((a.type == GsDynamicType.NativeMethod && b.type == GsDynamicType.NativeMethod) ||
+        (a.type == GsDynamicType.NativeFunction && b.type == GsDynamicType.NativeFunction))
+        return gsNativeEqual(a.asNative, b.asNative);
+    return false;
+}
+
+private bool isRefType(uint t)
+{
+    return t == GsDynamicType.Object || t == GsDynamicType.String || t == GsDynamicType.Array;
+}
+
+// The virtual machine
+
+struct GsVirtualMachine
+{
+    GsObject base;
+
+    StrDict!GsDynamic globals;     // Built-in variables
+
+    GsLibrary* mainLibrary;
+
+    Arena heap;
+
+    Vec!(GsThread*) threads;
+    GsThread* mainThread;
+    GsThread* currentThread;
+
+    bool running;
+    size_t numActiveThreads;
+
+    GsObject* asObject()
+    {
+        return &base;
     }
 
     void set(string key, GsDynamic value)
     {
-        globals[key] = value;
+        globals.set(key, value);
     }
 
-    bool contains(string key)
-    {
-        return (key in globals) !is null;
-    }
-    
-    void setPrototype(GsObject proto)
-    {
-        // No-op
-    }
-    
     // VM control methods:
-    
-    void fatality(A...)(string fmt, A args)
+
+    /// Reports an error, stops the current thread (or everything, if it is the main one).
+    void fatality(const(char)[] m1, const(char)[] m2 = null, const(char)[] m3 = null, const(char)[] m4 = null, const(char)[] m5 = null)
     {
-        writeln("Thread fatality");
-        for (size_t tracei = 0; tracei < currentThread.cp + 1; tracei++)
+        gsWriteLine("Thread fatality");
+        if (currentThread !is null)
         {
-            writefln("  in \"%s\":", currentThread.callFrames[tracei].name);
+            size_t count = currentThread.cp + 1;
+            size_t from = 0;
+            if (count > 24)
+            {
+                from = count - 24;
+                gsWrite("  (");
+                StrBuf nb;
+                nb.putUlong(from);
+                gsWrite(nb.str());
+                nb.free();
+                gsWrite(" outer calls not shown)\n");
+            }
+            for (size_t i = from; i < count; i++)
+            {
+                GsCallFrame* f = currentThread.frames[i];
+                gsWrite("  in \"");
+                if (f !is null)
+                    gsWrite(f.name);
+                gsWrite("\":\n");
+            }
         }
-        writefln(fmt, args);
-        
-        GsDynamic errorValue = GsDynamic("fatality");
+        gsWrite(m1);
+        gsWrite(m2);
+        gsWrite(m3);
+        gsWrite(m4);
+        gsWrite(m5);
+        gsWriteChar('\n');
+
+        GsDynamic errorValue = gsString("fatality");
         errorValue.type = GsDynamicType.Error;
-        currentThread.yieldValue = errorValue;
-        
-        if (currentThread is mainThread)
-            finalize();
+
+        if (currentThread !is null)
+        {
+            currentThread.yieldValue = errorValue;
+            if (currentThread is mainThread)
+                finalize();
+            else
+                currentThread.finalize();
+        }
         else
-            currentThread.finalize();
+            running = false;
     }
-    
-    GsObject createObject()
+
+    GsObject* createObject()
     {
-        return heap.create!GsArenaObject(heap);
+        return &gsNewPlainObject(&heap).base;
     }
-    
+
     GsDynamic[] createArray(size_t len)
     {
-        return heap.create!(GsDynamic[])(len);
+        return heap.createArray!GsDynamic(len);
     }
-    
-    GsDynamic bindCreateChannel(GsDynamic[] args)
+
+    void linkAfter(GsThread* parent, GsThread* t)
     {
-        GsChannel ch = heap.create!GsChannel(this);
-        return GsDynamic(ch);
+        t.unlink(); // clears stale prev/next
+        t.prev = parent;
+        t.next = parent.next;
+        if (parent.next !is null)
+            parent.next.prev = t;
+        parent.next = t;
     }
-    
-    // Spawn a new thread that initializes the library
-    GsDynamic spawn(GsLibrary lib)
+
+    /// Finds an idle thread or creates a new one.
+    GsThread* acquireThread()
     {
-        GsObject payload = this;
-        GsThread newThread;
-        
-        // Look for a free thread
         for (size_t ti = 0; ti < threads.length; ti++)
         {
-            auto t = threads.data[ti];
-            if (t.status == GsThreadStatus.Free)
-            {
-                newThread = t;
-                break;
-            }
+            GsThread* t = threads.data[ti];
+            if (t !is mainThread && t.status == GsThreadStatus.Free)
+                return t;
         }
-        
-        if (newThread is null)
-        {
-            // No free thread, create a new one
-            newThread = New!GsThread(this);
-            newThread.library = mainLibrary;
-            threads.append(newThread);
-        }
-        
+        GsThread* nt = gsNewThread(&this);
+        threads.append(nt);
+        return nt;
+    }
+
+    // Spawn a new thread that initializes the library
+    GsDynamic spawn(GsLibrary* lib)
+    {
+        GsThread* newThread = acquireThread();
+
         newThread.library = lib;
-        mainThread.callFrame.name = lib.name;
-        newThread.setPayload(payload);
-        
+        newThread.frameAt(0).name = lib.name;
+
+        GsObject* p = newThread.createObject();
+        gsObjSetPrototype(p, &base);
+        newThread.setPayload(p);
+
         // Add to linked list
-        newThread.prev = mainThread;
-        if (mainThread.next)
-        {
-            mainThread.next.prev = newThread;
-            newThread.next = mainThread.next;
-        }
-        mainThread.next = newThread;
-        
+        linkAfter(mainThread, newThread);
+
         newThread.callDepth = 1;
         newThread.start(0, 1);
-        
-        return GsDynamic(newThread);
+
+        return gsObject(&newThread.base);
     }
-    
-    // Spawn a new thread in the main library
-    GsDynamic spawn(string jumpLabel, GsDynamic[] args)
-    {
-        if (jumpLabel in mainLibrary.jumpTable)
-        {
-            GsObject payload = this;
-            GsThread newThread;
-            
-            // Look for a free thread
-            for (size_t ti = 0; ti < threads.length; ti++)
-            {
-                auto t = threads.data[ti];
-                if (t.status == GsThreadStatus.Free)
-                {
-                    newThread = t;
-                    break;
-                }
-            }
-            
-            if (newThread is null)
-            {
-                // No free thread, create a new one
-                newThread = New!GsThread(this);
-                threads.append(newThread);
-            }
-            
-            newThread.setPayload(payload);
-            newThread.library = mainLibrary;
-            
-            // Add to linked list
-            newThread.prev = mainThread;
-            if (mainThread.next)
-            {
-                mainThread.next.prev = newThread;
-                newThread.next = mainThread.next;
-            }
-            mainThread.next = newThread;
-            
-            auto callFrame = &newThread.callFrames[0];
-            for(size_t i = 0; i < args.length; i++)
-            {
-                callFrame.parameters[i] = args[i];
-            }
-            callFrame.numParameters = args.length;
-            newThread.callDepth = 0;
-            
-            newThread.start(mainLibrary.jumpTable[jumpLabel], 0);
-            schedule();
-            
-            return newThread.yieldValue;
-        }
-        else
-        {
-            writeln("Error: unknown jump label \"", jumpLabel, "\"");
-            return GsDynamic();
-        }
-    }
-    
-    void call(GsThread tr, string jumpLabel, GsDynamic[] args)
-    {
-        if (jumpLabel in tr.library.jumpTable)
-        {
-            // Save the current instruction pointer and library
-            tr.callFrame.returnAddress = tr.ip;
-            tr.callFrame.returnLibrary = tr.library;
-            
-            // Push a new call frame
-            tr.cp = 0;
-            tr.callFrame = &tr.callFrames[tr.cp];
-            for(size_t i = 0; i < args.length; i++)
-            {
-                tr.callFrame.parameters[i] = args[i];
-            }
-            
-            tr.callFrame.numParameters = args.length;
-            
-            auto ip = tr.library.jumpTable[jumpLabel];
-            
-            tr.start(ip, 0);
-            
-            schedule();
-        }
-        else
-        {
-            writeln("Error: unknown jump label \"", jumpLabel, "\"");
-        }
-    }
-    
-    void call(string jumpLabel, GsDynamic[] args)
-    {
-        call(mainThread, jumpLabel, args);
-    }
-    
+
     void finalize()
     {
         for (size_t i = 0; i < threads.length; i++)
-        {
-            threads[i].finalize();
-        }
-        
+            threads.data[i].finalize();
         running = false;
     }
-    
-    bool internalCall(GsLibrary lib, GsThread tr, string label, GsObject funcOwner, size_t numParams)
+
+    bool internalCall(GsLibrary* lib, GsThread* tr, string label, void* funcOwner, size_t numParams)
     {
-        if (label in lib.jumpTable)
+        size_t* target = lib.jumpTable.find(label);
+        if (target is null)
         {
-            // Save the current instruction pointer and the library
-            tr.callFrame.returnAddress = tr.ip;
-            tr.callFrame.returnLibrary = tr.library;
-            
-            // Push a new call frame
-            tr.cp++;
-            tr.callFrame = &tr.callFrames[tr.cp];
-            for(size_t pi = 0; pi < tr.callFrame.parameters.length; pi++)
-            {
-                if (pi < numParams)
-                {
-                    GsDynamic value = tr.pop();
-                    
-                    bool allow = true;
-                    if (value.type == GsDynamicType.Object ||
-                        value.type == GsDynamicType.String ||
-                        value.type == GsDynamicType.Array)
-                    {
-                        allow = 
-                            tr is mainThread || 
-                            value.owner is null || 
-                            value.owner is mainThread ||
-                            funcOwner is tr;
-                    }
-                    
-                    if (allow)
-                        tr.callFrame.parameters[numParams - 1 - pi] = value;
-                    else
-                    {
-                        fatality("Escaping thread-local reference (use \"escape\" if intended)");
-                        return false;
-                    }
-                }
-                else
-                    tr.callFrame.parameters[pi] = GsDynamic();
-            }
-            tr.callFrame.numParameters = numParams;
-            tr.callFrame.name = label;
-            
-            tr.ip = lib.jumpTable[label]; // Jump to the function's starting instruction
-            tr.library = lib;
-            
-            tr.callDepth++;
-        }
-        else
-        {
-            fatality("Undefined jump label \"%s\"", label);
+            fatality("Undefined jump label \"", label, "\"");
             return false;
         }
-        
+        if (numParams > GS_MAX_PARAMS)
+        {
+            fatality("Too many arguments in a call to \"", label, "\"");
+            return false;
+        }
+        if (tr.cp + 1 >= GS_MAX_CALL_DEPTH)
+        {
+            fatality("Call stack overflow in a call to \"", label, "\"");
+            return false;
+        }
+
+        // Save the current instruction pointer and the library
+        tr.callFrame.returnAddress = tr.ip;
+        tr.callFrame.returnLibrary = tr.library;
+
+        // Push a new call frame
+        tr.cp++;
+        tr.callFrame = tr.frameAt(tr.cp);
+        for (size_t pi = 0; pi < GS_MAX_PARAMS; pi++)
+        {
+            if (pi < numParams)
+            {
+                GsDynamic value = tr.pop();
+
+                bool allow = true;
+                if (isRefType(value.type))
+                {
+                    allow =
+                        tr is mainThread ||
+                        value.owner is null ||
+                        value.owner is cast(void*)mainThread ||
+                        funcOwner is cast(void*)tr;
+                }
+
+                if (allow)
+                    tr.callFrame.parameters[numParams - 1 - pi] = value;
+                else
+                {
+                    fatality("Escaping thread-local reference (use \"escape\" if intended)");
+                    return false;
+                }
+            }
+            else
+                tr.callFrame.parameters[pi] = gsNull();
+        }
+        tr.callFrame.numParameters = numParams;
+        tr.callFrame.name = label;
+
+        tr.ip = *target; // Jump to the function's starting instruction
+        tr.library = lib;
+
+        tr.callDepth++;
         return true;
     }
 
     void load(GsInstruction[] instructions)
     {
-        mainLibrary.load(instructions);
+        gsLibraryLoad(mainLibrary, instructions);
     }
-    
+
     void run(size_t initialIp = 0, size_t initialCallDepth = 1)
     {
         mainThread.start(initialIp, initialCallDepth);
         schedule();
     }
-    
-    bool arraysEqual(GsDynamic[] a1, GsDynamic[] a2)
+
+    private size_t jumpTarget(GsThread* tr, string label)
     {
-        if (a1.length != a2.length)
-            return false;
-        
-        for(size_t i = 0; i < a1.length; i++)
+        size_t* p = tr.library.jumpTable.find(label);
+        if (p is null)
         {
-            GsDynamic a = a1[i];
-            GsDynamic b = a2[i];
-            
-            bool res = false;
-            
-            if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
-                res = a.asNumber == b.asNumber;
-            else if ((a.type == GsDynamicType.Error || a.type == GsDynamicType.String) && 
-                     (b.type == GsDynamicType.Error || b.type == GsDynamicType.String))
-                res = a.asString == b.asString;
-            else if (a.type == GsDynamicType.Null && b.type == GsDynamicType.Null)
-                res = true;
-            else if (a.type == GsDynamicType.Object && b.type == GsDynamicType.Object)
-                res = a.asObject is b.asObject;
-            else if (a.type == GsDynamicType.NativeMethod && b.type == GsDynamicType.NativeMethod)
-                res = a.asNativeMethod is b.asNativeMethod;
-            else if (a.type == GsDynamicType.NativeFunction && b.type == GsDynamicType.NativeFunction)
-                res = a.asNativeFunction is b.asNativeFunction;
-            
-            if (!res)
-                return false;
+            fatality("Undefined jump label \"", label, "\"");
+            return tr.library.instructions.length; // ends the thread
         }
-        
+        return *p;
+    }
+
+    private void arithmetic(GsThread* tr, int op, string what)
+    {
+        GsDynamic b = tr.pop();
+        GsDynamic a = tr.pop();
+        if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
+        {
+            double x = a.asNumber;
+            double y = b.asNumber;
+            double r;
+            if (op == 0) r = x + y;
+            else if (op == 1) r = x - y;
+            else if (op == 2) r = x * y;
+            else r = x / y;
+            tr.push(gsNumber(r));
+        }
+        else if ((a.type == GsDynamicType.Vector || a.type == GsDynamicType.Number) &&
+                 (b.type == GsDynamicType.Vector || b.type == GsDynamicType.Number))
+        {
+            GsVector va = a.type == GsDynamicType.Vector ? a.asVector : gsVectorScalar(a.asNumber);
+            GsVector vb = b.type == GsDynamicType.Vector ? b.asVector : gsVectorScalar(b.asNumber);
+            GsVector r;
+            if (op == 0) r = gsVecAdd(va, vb);
+            else if (op == 1) r = gsVecSub(va, vb);
+            else if (op == 2) r = gsVecMul(va, vb);
+            else r = gsVecDiv(va, vb);
+            tr.push(gsVectorValue(r));
+        }
+        else
+            fatality(what, " of ", gsTypeName(a.type), " and ", gsTypeName(b.type));
+    }
+
+    private void numericBinary(GsThread* tr, GsInstructionType op, string what)
+    {
+        GsDynamic b = tr.pop();
+        GsDynamic a = tr.pop();
+        if (a.type != GsDynamicType.Number || b.type != GsDynamicType.Number)
+        {
+            fatality(what, " of ", gsTypeName(a.type), " and ", gsTypeName(b.type));
+            return;
+        }
+        double x = a.asNumber;
+        double y = b.asNumber;
+        double r = 0.0;
+        switch (op)
+        {
+            case GsInstructionType.MOD: r = fmod(x, y); break;
+            case GsInstructionType.POW: r = gsPow(x, y); break;
+            case GsInstructionType.BITWISE_AND: r = cast(double)(cast(long)x & cast(long)y); break;
+            case GsInstructionType.BITWISE_OR: r = cast(double)(cast(long)x | cast(long)y); break;
+            case GsInstructionType.BITWISE_XOR: r = cast(double)(cast(long)x ^ cast(long)y); break;
+            case GsInstructionType.AND: r = (x != 0.0 && y != 0.0) ? 1.0 : 0.0; break;
+            case GsInstructionType.OR: r = (x != 0.0 || y != 0.0) ? 1.0 : 0.0; break;
+            default: break;
+        }
+        tr.push(gsNumber(r));
+    }
+
+    private void unaryMath(GsThread* tr, GsInstructionType op, string name)
+    {
+        GsDynamic v = tr.pop();
+        if (v.type != GsDynamicType.Number)
+        {
+            fatality("Unsupported argument type for \"", name, "\": ", gsTypeName(v.type));
+            return;
+        }
+        double x = v.asNumber;
+        double r = 0.0;
+        switch (op)
+        {
+            case GsInstructionType.ABS: r = gsAbs(x); break;
+            case GsInstructionType.FLOOR: r = floor(x); break;
+            case GsInstructionType.CEIL: r = ceil(x); break;
+            case GsInstructionType.ROUND: r = round(x); break;
+            case GsInstructionType.SIGN: r = gsSign(x); break;
+            case GsInstructionType.SQRT: r = sqrt(x); break;
+            case GsInstructionType.SIN: r = sin(x); break;
+            case GsInstructionType.COS: r = cos(x); break;
+            case GsInstructionType.TAN: r = tan(x); break;
+            default: break;
+        }
+        tr.push(gsNumber(r));
+    }
+
+    private bool needNumber(GsDynamic v, string name)
+    {
+        if (v.type != GsDynamicType.Number)
+        {
+            fatality("Unsupported argument type for \"", name, "\": ", gsTypeName(v.type));
+            return false;
+        }
         return true;
     }
-    
+
+    private bool needVector(GsDynamic v, string name)
+    {
+        if (v.type != GsDynamicType.Vector)
+        {
+            fatality("Unsupported argument type for \"", name, "\": ", gsTypeName(v.type));
+            return false;
+        }
+        return true;
+    }
+
+    private bool needMakeVector(GsDynamic v)
+    {
+        if (v.type != GsDynamicType.Number)
+        {
+            fatality("Cannot make a vector from ", gsTypeName(v.type));
+            return false;
+        }
+        return true;
+    }
+
+    /// Where the results of an operation are stored: the shared heap (region 0) or the thread's own.
+    private Arena* regionHeap(GsThread* tr, uint region)
+    {
+        return region == 0 ? &heap : &tr.heap;
+    }
+
+    private void* regionOwner(GsThread* tr, uint region)
+    {
+        return region == 0 ? cast(void*)mainThread : cast(void*)tr;
+    }
+
+    private void doCat(GsThread* tr, uint region)
+    {
+        GsDynamic b = tr.pop();
+        GsDynamic a = tr.pop();
+        Arena* h = regionHeap(tr, region);
+        GsDynamic result;
+        if (a.type == GsDynamicType.String && b.type == GsDynamicType.String)
+            result = gsString(gsCatStrings(h, a.asString, b.asString));
+        else if (a.type == GsDynamicType.Array && b.type == GsDynamicType.Array)
+            result = gsArray(gsCatArrays(h, a.asArray, b.asArray));
+        else if (a.type == GsDynamicType.Array)
+            result = gsArray(gsCatArrayElement(h, a.asArray, b));
+        else if (b.type == GsDynamicType.Array)
+            result = gsArray(gsCatElementArray(h, a, b.asArray));
+        else
+        {
+            GsDynamic[] newArr = h.createArray!GsDynamic(2);
+            newArr[0] = a;
+            newArr[1] = b;
+            result = gsArray(newArr);
+        }
+        result.owner = regionOwner(tr, region);
+        tr.push(result);
+    }
+
+    private void doConv(GsThread* tr, GsDynamic operand)
+    {
+        GsDynamic v = tr.pop();
+        uint target = cast(uint)operand.asNumber;
+        if (target == GsDynamicType.String)
+        {
+            if (v.type == GsDynamicType.String)
+            {
+                tr.push(v);
+                return;
+            }
+            Arena* h = tr is mainThread ? &heap : &tr.heap;
+            GsDynamic result = gsString(gsToString(h, v));
+            result.owner = tr is mainThread ? null : cast(void*)tr;
+            tr.push(result);
+        }
+        else if (target == GsDynamicType.Number)
+        {
+            if (v.type == GsDynamicType.Number)
+                tr.push(v);
+            else if (v.type == GsDynamicType.String)
+            {
+                double d;
+                if (parseDouble(v.asString, &d))
+                    tr.push(gsNumber(d));
+                else
+                    tr.push(gsNull());
+            }
+            else if (v.type == GsDynamicType.Null)
+                tr.push(gsNumber(0.0));
+            else
+                fatality("Cannot convert ", gsTypeName(v.type), " to Number");
+        }
+        else
+            fatality("Unsupported conversion target: ", gsTypeName(target));
+    }
+
+    private void doChr(GsThread* tr)
+    {
+        GsDynamic v = tr.pop();
+        if (v.type != GsDynamicType.Number)
+        {
+            fatality("Unsupported argument type for \"chr\": ", gsTypeName(v.type));
+            return;
+        }
+        double d = v.asNumber;
+        if (!(d >= 0.0 && d <= 1114111.0))
+        {
+            fatality("Invalid character code for \"chr\"");
+            return;
+        }
+        char[4] buf;
+        size_t n = utf8Encode(cast(uint)d, buf.ptr);
+        Arena* h = tr is mainThread ? &heap : &tr.heap;
+        GsDynamic result = gsString(h.store(buf[0 .. n]));
+        result.owner = tr is mainThread ? null : cast(void*)tr;
+        tr.push(result);
+    }
+
+    /// Pops numParams arguments into a new call frame and calls a native function.
+    private void callNative(GsThread* tr, GsDynamic func, size_t numParams)
+    {
+        if (numParams > GS_MAX_PARAMS)
+        {
+            fatality("Too many arguments in a native call");
+            return;
+        }
+        if (tr.cp + 1 >= GS_MAX_CALL_DEPTH)
+        {
+            fatality("Call stack overflow in a native call");
+            return;
+        }
+
+        GsNativeBinding* binding = func.asNative;
+        if (binding is null)
+        {
+            fatality("Attempting to call an unbound native function");
+            return;
+        }
+
+        // Native call: push a new call frame
+        tr.cp++;
+        tr.callFrame = tr.frameAt(tr.cp);
+        bool failed = false;
+        for (size_t pi = 0; pi < GS_MAX_PARAMS; pi++)
+        {
+            if (pi < numParams)
+            {
+                GsDynamic value = tr.pop();
+
+                bool allow = true;
+                if (isRefType(value.type))
+                {
+                    allow =
+                        tr is mainThread ||
+                        value.owner is null ||
+                        value.owner is cast(void*)mainThread ||
+                        func.owner is cast(void*)tr;
+                }
+
+                if (allow)
+                    tr.callFrame.parameters[numParams - 1 - pi] = value;
+                else
+                {
+                    fatality("Escaping thread-local reference (use \"escape\" if intended)");
+                    failed = true;
+                    break;
+                }
+            }
+            else
+                tr.callFrame.parameters[pi] = gsNull();
+        }
+        tr.callFrame.numParameters = numParams;
+        tr.callFrame.name = "<native function>";
+
+        GsDynamic result = gsNull();
+        if (!failed)
+            result = binding.fn(binding.self, tr.callFrame.parameters[0 .. numParams]);
+
+        tr.cp--;
+        tr.callFrame = tr.frameAt(tr.cp);
+        if (!failed)
+            tr.push(result);
+    }
+
     void schedule()
     {
         running = true;
-        
-        while(running)
+
+        while (running)
         {
             numActiveThreads = 0;
-            
-            GsThread tr = mainThread;
-            
+
+            GsThread* tr = mainThread;
+
             // Preempt all active threads in the list
-            while(tr !is null)
+            while (tr !is null)
             {
                 // Ignore paused, stopped, blocked, or free threads
-                if (tr.status != GsThreadStatus.Running && 
+                if (tr.status != GsThreadStatus.Running &&
                     tr.status != GsThreadStatus.Waiting)
                 {
                     if (tr.next is null)
@@ -609,25 +1135,27 @@ class GsVirtualMachine: Owner, GsObject
                         continue;
                     }
                 }
-                
+
                 numActiveThreads++;
-                
-                tr.callFrame = &tr.callFrames[tr.cp];
-                
+
+                tr.callFrame = tr.frameAt(tr.cp);
+
                 if (tr.ip >= tr.library.instructions.length)
                 {
-                    tr.status = GsThreadStatus.Stopped;
+                    GsThread* nextThread = tr.next;
+                    tr.finalize();
+                    tr = nextThread;
                     continue;
                 }
-                
-                auto instruction = tr.library.instructions[tr.ip];
-                
+
+                GsThread* savedNext = tr.next;
+
+                GsInstruction* instruction = &tr.library.instructions[tr.ip];
+
                 tr.ip++;
-                
+
                 currentThread = tr;
-                
-                //writeln(instruction);
-                
+
                 switch (instruction.type)
                 {
                     case GsInstructionType.LABEL:
@@ -639,422 +1167,207 @@ class GsVirtualMachine: Owner, GsObject
                         tr.pop();
                         break;
                     case GsInstructionType.ADD:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(a.asNumber + b.asNumber));
-                        else if (a.type == GsDynamicType.Vector && b.type == GsDynamicType.Vector)
-                            tr.push(GsDynamic(a.asVector + b.asVector));
-                        else if (a.type == GsDynamicType.Vector && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(a.asVector + GsVector(b.asNumber)));
-                        else if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Vector)
-                            tr.push(GsDynamic(GsVector(b.asNumber) + b.asVector));
-                        else
-                        {
-                            fatality("Addition of %s and %s", a.type, b.type);
-                        }
+                        arithmetic(tr, 0, "Addition");
                         break;
                     case GsInstructionType.SUB:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(a.asNumber - b.asNumber));
-                        else if (a.type == GsDynamicType.Vector && b.type == GsDynamicType.Vector)
-                            tr.push(GsDynamic(a.asVector - b.asVector));
-                        else if (a.type == GsDynamicType.Vector && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(a.asVector - GsVector(b.asNumber)));
-                        else if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Vector)
-                            tr.push(GsDynamic(GsVector(a.asNumber) - b.asVector));
-                        else
-                        {
-                            fatality("Subtraction of %s and %s", a.type, b.type);
-                        }
+                        arithmetic(tr, 1, "Subtraction");
                         break;
                     case GsInstructionType.MUL:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(a.asNumber * b.asNumber));
-                        else if (a.type == GsDynamicType.Vector && b.type == GsDynamicType.Vector)
-                            tr.push(GsDynamic(a.asVector * b.asVector));
-                        else if (a.type == GsDynamicType.Vector && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(a.asVector * GsVector(b.asNumber)));
-                        else if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Vector)
-                            tr.push(GsDynamic(GsVector(a.asNumber) * b.asVector));
-                        else
-                        {
-                            fatality("Multiplication of %s and %s", a.type, b.type);
-                        }
+                        arithmetic(tr, 2, "Multiplication");
                         break;
                     case GsInstructionType.DIV:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(a.asNumber / b.asNumber));
-                        else if (a.type == GsDynamicType.Vector && b.type == GsDynamicType.Vector)
-                            tr.push(GsDynamic(a.asVector / b.asVector));
-                        else if (a.type == GsDynamicType.Vector && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(a.asVector / GsVector(b.asNumber)));
-                        else if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Vector)
-                            tr.push(GsDynamic(GsVector(a.asNumber) / b.asVector));
-                        else
-                        {
-                            fatality("Division of %s and %s", a.type, b.type);
-                        }
+                        arithmetic(tr, 3, "Division");
                         break;
                     case GsInstructionType.NEG:
-                        auto a = tr.pop();
+                    {
+                        GsDynamic a = tr.pop();
                         if (a.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(-a.asNumber));
+                            tr.push(gsNumber(-a.asNumber));
                         else if (a.type == GsDynamicType.Vector)
-                            tr.push(GsDynamic(-a.asVector));
+                            tr.push(gsVectorValue(gsVecNeg(a.asVector)));
                         else
-                        {
-                            fatality("Negation of %s", a.type);
-                        }
+                            fatality("Negation of ", gsTypeName(a.type));
                         break;
+                    }
                     case GsInstructionType.MOD:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(a.asNumber % b.asNumber));
-                        else
-                        {
-                            fatality("Modulo of %s and %s", a.type, b.type);
-                        }
+                        numericBinary(tr, instruction.type, "Modulo");
                         break;
                     case GsInstructionType.POW:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(a.asNumber ^^ b.asNumber));
-                        else
-                        {
-                            fatality("Power of %s and %s", a.type, b.type);
-                        }
+                        numericBinary(tr, instruction.type, "Power");
                         break;
                     case GsInstructionType.BITWISE_AND:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(cast(long)a.asNumber & cast(long)b.asNumber));
-                        else
-                        {
-                            fatality("Bitwise AND of %s and %s", a.type, b.type);
-                        }
+                        numericBinary(tr, instruction.type, "Bitwise AND");
                         break;
                     case GsInstructionType.BITWISE_OR:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(cast(long)a.asNumber | cast(long)b.asNumber));
-                        else
-                        {
-                            fatality("Bitwise OR of %s and %s", a.type, b.type);
-                        }
+                        numericBinary(tr, instruction.type, "Bitwise OR");
                         break;
                     case GsInstructionType.BITWISE_XOR:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(cast(long)a.asNumber ^ cast(long)b.asNumber));
-                        else
-                        {
-                            fatality("Bitwise XOR of %s and %s", a.type, b.type);
-                        }
+                        numericBinary(tr, instruction.type, "Bitwise XOR");
                         break;
                     case GsInstructionType.AND:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(a.asNumber && b.asNumber));
-                        else
-                        {
-                            fatality("Logical AND of %s and %s", a.type, b.type);
-                        }
+                        numericBinary(tr, instruction.type, "Logical AND");
                         break;
                     case GsInstructionType.OR:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(a.asNumber || b.asNumber));
-                        else
-                        {
-                            fatality("Logical OR of %s and %s", a.type, b.type);
-                        }
+                        numericBinary(tr, instruction.type, "Logical OR");
                         break;
                     case GsInstructionType.NOT:
-                        auto a = tr.pop();
+                    {
+                        GsDynamic a = tr.pop();
                         if (a.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(!a.asNumber));
+                            tr.push(gsBool(a.asNumber == 0.0));
                         else
-                        {
-                            fatality("Logical NOT of %s", a.type);
-                        }
+                            fatality("Logical NOT of ", gsTypeName(a.type));
                         break;
+                    }
                     case GsInstructionType.CAT:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        uint region = cast(uint)instruction.operand.asNumber;
-                        if (a.type == GsDynamicType.String && b.type == GsDynamicType.String)
-                        {
-                            GsDynamic result;
-                            if (region == 0)
-                            {
-                                result = GsDynamic(heap.cat(a.toString(), b.toString()));
-                                result.owner = mainThread;
-                            }
-                            else
-                            {
-                                result = GsDynamic(tr.heap.cat(a.toString(), b.toString()));
-                                result.owner = tr;
-                            }
-                            tr.push(result);
-                        }
-                        else if (a.type == GsDynamicType.Array && b.type == GsDynamicType.Array)
-                        {
-                            GsDynamic result;
-                            if (region == 0)
-                            {
-                                result = GsDynamic(heap.cat(a.asArray, b.asArray));
-                                result.owner = mainThread;
-                            }
-                            else
-                            {
-                                result = GsDynamic(tr.heap.cat(a.asArray, b.asArray));
-                                result.owner = tr;
-                            }
-                            tr.push(result);
-                        }
-                        else if (a.type == GsDynamicType.Array && b.type != GsDynamicType.Array)
-                        {
-                            GsDynamic result;
-                            if (region == 0)
-                            {
-                                result = GsDynamic(heap.cat(a.asArray, b));
-                                result.owner = mainThread;
-                            }
-                            else
-                            {
-                                result = GsDynamic(tr.heap.cat(a.asArray, b));
-                                result.owner = tr;
-                            }
-                            tr.push(result);
-                        }
-                        else if (a.type != GsDynamicType.Array && b.type == GsDynamicType.Array)
-                        {
-                            GsDynamic result;
-                            if (region == 0)
-                            {
-                                result = GsDynamic(heap.cat(a, b.asArray));
-                                result.owner = mainThread;
-                            }
-                            else
-                            {
-                                result = GsDynamic(tr.heap.cat(a, b.asArray));
-                                result.owner = tr;
-                            }
-                            tr.push(result);
-                        }
-                        else
-                        {
-                            GsDynamic result;
-                            if (region == 0)
-                            {
-                                GsDynamic[] newArr = heap.create!(GsDynamic[])(2);
-                                newArr[0] = a;
-                                newArr[0] = b;
-                                result = GsDynamic(newArr);
-                                result.owner = mainThread;
-                            }
-                            else
-                            {
-                                GsDynamic[] newArr = tr.heap.create!(GsDynamic[])(2);
-                                newArr[0] = a;
-                                newArr[0] = b;
-                                result = GsDynamic(newArr);
-                                result.owner = tr;
-                            }
-                            tr.push(result);
-                        }
+                        doCat(tr, cast(uint)instruction.operand.asNumber);
                         break;
                     case GsInstructionType.EQ:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type == GsDynamicType.Number && b.type == GsDynamicType.Number)
-                            tr.push(GsDynamic(a.asNumber == b.asNumber));
-                        else if ((a.type == GsDynamicType.Error || a.type == GsDynamicType.String) && 
-                                 (b.type == GsDynamicType.Error || b.type == GsDynamicType.String))
-                            tr.push(GsDynamic(a.asString == b.asString));
-                        else if (a.type == GsDynamicType.Array && b.type == GsDynamicType.Array)
-                            tr.push(GsDynamic(arraysEqual(a.asArray, b.asArray)));
-                        else if (a.type == GsDynamicType.Null && b.type == GsDynamicType.Null)
-                            tr.push(GsDynamic(1.0));
-                        else if (a.type == GsDynamicType.Object && b.type == GsDynamicType.Object)
-                            tr.push(GsDynamic(a.asObject is b.asObject));
-                        else if (a.type == GsDynamicType.NativeMethod && b.type == GsDynamicType.NativeMethod)
-                            tr.push(GsDynamic(a.asNativeMethod is b.asNativeMethod));
-                        else if (a.type == GsDynamicType.NativeFunction && b.type == GsDynamicType.NativeFunction)
-                            tr.push(GsDynamic(a.asNativeFunction is b.asNativeFunction));
-                        else
-                            tr.push(GsDynamic(0.0));
+                    {
+                        GsDynamic b = tr.pop();
+                        GsDynamic a = tr.pop();
+                        tr.push(gsBool(gsEquals(a, b)));
                         break;
-                    case GsInstructionType.LESS:
-                        auto b = tr.pop().asNumber;
-                        auto a = tr.pop().asNumber;
-                        tr.push(GsDynamic(a < b));
-                        break;
-                    case GsInstructionType.GREATER:
-                        auto b = tr.pop().asNumber;
-                        auto a = tr.pop().asNumber;
-                        tr.push(GsDynamic(a > b));
-                        break;
+                    }
                     case GsInstructionType.NEQ:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        tr.push(GsDynamic(a != b));
+                    {
+                        GsDynamic b = tr.pop();
+                        GsDynamic a = tr.pop();
+                        tr.push(gsBool(!gsEquals(a, b)));
                         break;
+                    }
+                    case GsInstructionType.LESS:
+                    {
+                        double b = tr.pop().asNumber;
+                        double a = tr.pop().asNumber;
+                        tr.push(gsBool(a < b));
+                        break;
+                    }
+                    case GsInstructionType.GREATER:
+                    {
+                        double b = tr.pop().asNumber;
+                        double a = tr.pop().asNumber;
+                        tr.push(gsBool(a > b));
+                        break;
+                    }
                     case GsInstructionType.LESS_EQ:
-                        auto b = tr.pop().asNumber;
-                        auto a = tr.pop().asNumber;
-                        tr.push(GsDynamic(a <= b));
+                    {
+                        double b = tr.pop().asNumber;
+                        double a = tr.pop().asNumber;
+                        tr.push(gsBool(a <= b));
                         break;
+                    }
                     case GsInstructionType.GREATER_EQ:
-                        auto b = tr.pop().asNumber;
-                        auto a = tr.pop().asNumber;
-                        tr.push(GsDynamic(a >= b));
+                    {
+                        double b = tr.pop().asNumber;
+                        double a = tr.pop().asNumber;
+                        tr.push(gsBool(a >= b));
                         break;
+                    }
                     case GsInstructionType.TYPE:
-                        auto val = tr.pop();
-                        if (val.type == GsDynamicType.String)
-                        {
-                            if (val.asString in tr.library.jumpTable)
-                                tr.push(GsDynamic(1.0));
-                            else
-                                tr.push(GsDynamic(cast(double)(val.type)));
-                        }
+                    {
+                        GsDynamic val = tr.pop();
+                        if (val.type == GsDynamicType.String && tr.library.jumpTable.contains(val.asString))
+                            tr.push(gsNumber(1.0));
                         else
-                        {
-                            tr.push(GsDynamic(cast(double)(val.type)));
-                        }
+                            tr.push(gsNumber(cast(double)(val.type)));
                         break;
+                    }
                     case GsInstructionType.TYPE_IS:
-                        auto b = tr.pop().asNumber;
-                        auto a = tr.pop();
+                    {
+                        double b = tr.pop().asNumber;
+                        GsDynamic a = tr.pop();
                         if (cast(uint)b == GsDynamicType.Function)
                         {
                             bool result = false;
                             if (a.type == GsDynamicType.String)
-                            {
-                                result = (a.asString in tr.library.jumpTable) !is null;
-                            }
-                            tr.push(GsDynamic(cast(double)result));
+                                result = tr.library.jumpTable.contains(a.asString);
+                            tr.push(gsBool(result));
                         }
                         else
-                        {
-                            tr.push(GsDynamic(cast(double)(a.type == cast(uint)b)));
-                        }
+                            tr.push(gsBool(a.type == cast(uint)b));
                         break;
+                    }
                     case GsInstructionType.JMP:
-                        tr.ip = tr.library.jumpTable[instruction.operand.asString];
+                        tr.ip = jumpTarget(tr, instruction.operand.asString);
                         break;
                     case GsInstructionType.JMP_IF:
-                        if (cast(bool)tr.peek().asNumber)
-                        {
-                            tr.ip = tr.library.jumpTable[instruction.operand.asString];
-                        }
+                        if (tr.peek().asNumber != 0.0)
+                            tr.ip = jumpTarget(tr, instruction.operand.asString);
                         break;
                     case GsInstructionType.JMP_IF_NOT:
-                        if (!cast(bool)tr.peek().asNumber)
-                        {
-                            tr.ip = tr.library.jumpTable[instruction.operand.asString];
-                        }
+                        if (tr.peek().asNumber == 0.0)
+                            tr.ip = jumpTarget(tr, instruction.operand.asString);
                         break;
                     case GsInstructionType.JMPPOP_IF:
-                        if (cast(bool)tr.peek().asNumber)
+                        if (tr.peek().asNumber != 0.0)
                         {
                             tr.pop();
-                            tr.ip = tr.library.jumpTable[instruction.operand.asString];
+                            tr.ip = jumpTarget(tr, instruction.operand.asString);
                         }
                         break;
                     case GsInstructionType.JMPPOP_IF_NOT:
-                        if (!cast(bool)tr.peek().asNumber)
+                        if (tr.peek().asNumber == 0.0)
                         {
                             tr.pop();
-                            tr.ip = tr.library.jumpTable[instruction.operand.asString];
+                            tr.ip = jumpTarget(tr, instruction.operand.asString);
                         }
                         break;
                     case GsInstructionType.INDEX_GET:
-                        size_t index = cast(size_t)tr.pop().asNumber;
-                        auto arrayParam = tr.pop();
+                    {
+                        double indexValue = tr.pop().asNumber;
+                        GsDynamic arrayParam = tr.pop();
                         if (arrayParam.type == GsDynamicType.Array)
                         {
-                            auto array = arrayParam.asArray;
-                            if (index >= 0 && index < array.length)
-                            {
-                                tr.push(array[index]);
-                                break;
-                            }
+                            GsDynamic[] array = arrayParam.asArray;
+                            if (indexValue >= 0.0 && indexValue < cast(double)array.length)
+                                tr.push(array[cast(size_t)indexValue]);
                             else
-                            {
                                 fatality("Index is outside array capability");
-                                break;
-                            }
                         }
                         else if (arrayParam.type == GsDynamicType.Vector)
                         {
-                            auto v = arrayParam.asVector;
-                            if (index == 0)
-                                tr.push(GsDynamic(v.x));
-                            else if (index == 1)
-                                tr.push(GsDynamic(v.y));
-                            else if (index == 2)
-                                tr.push(GsDynamic(v.z));
-                            else if (index == 3)
-                                tr.push(GsDynamic(v.w));
+                            GsVector v = arrayParam.asVector;
+                            if (indexValue == 0.0)
+                                tr.push(gsNumber(v.x));
+                            else if (indexValue == 1.0)
+                                tr.push(gsNumber(v.y));
+                            else if (indexValue == 2.0)
+                                tr.push(gsNumber(v.z));
+                            else if (indexValue == 3.0)
+                                tr.push(gsNumber(v.w));
                             else
                                 fatality("Index is outside vector length");
-                            
-                            break;
                         }
                         else if (arrayParam.type == GsDynamicType.String)
                         {
-                            auto str = arrayParam.asString;
-                            if (index >= 0 && index < str.length)
-                            {
-                                tr.push(GsDynamic(cast(double)str[index]));
-                                break;
-                            }
+                            string str = arrayParam.asString;
+                            if (indexValue >= 0.0 && indexValue < cast(double)str.length)
+                                tr.push(gsNumber(cast(double)cast(ubyte)str[cast(size_t)indexValue]));
                             else
-                            {
                                 fatality("Index is outside string length");
-                                break;
-                            }
                         }
                         else
-                        {
-                            fatality("Attempting to index %s which is not an array", arrayParam.type);
-                            break;
-                        }
+                            fatality("Attempting to index ", gsTypeName(arrayParam.type), " which is not an array");
+                        break;
+                    }
                     case GsInstructionType.INDEX_SET:
-                        size_t index = cast(size_t)tr.pop().asNumber;
-                        auto arrayParam = tr.pop();
+                    {
+                        double indexValue = tr.pop().asNumber;
+                        GsDynamic arrayParam = tr.pop();
                         if (arrayParam.type == GsDynamicType.Array)
                         {
-                            auto array = arrayParam.asArray;
-                            auto value = tr.pop();
-                            if (index >= 0 && index < array.length)
+                            GsDynamic[] array = arrayParam.asArray;
+                            GsDynamic value = tr.pop();
+                            if (indexValue >= 0.0 && indexValue < cast(double)array.length)
                             {
-                                if (value.type == GsDynamicType.Object ||
-                                    value.type == GsDynamicType.String ||
-                                    value.type == GsDynamicType.Array)
+                                size_t index = cast(size_t)indexValue;
+                                if (isRefType(value.type))
                                 {
-                                    if (value.owner is null || 
-                                        value.owner is mainThread ||
+                                    if (value.owner is null ||
+                                        value.owner is cast(void*)mainThread ||
                                         value.owner is arrayParam.owner)
-                                    {
                                         array[index] = value;
-                                    }
                                     else
                                     {
                                         fatality("Escaping thread-local reference (use \"escape\" if intended)");
@@ -1062,9 +1375,7 @@ class GsVirtualMachine: Owner, GsObject
                                     }
                                 }
                                 else
-                                {
                                     array[index] = value;
-                                }
                             }
                             else
                             {
@@ -1072,211 +1383,135 @@ class GsVirtualMachine: Owner, GsObject
                                 break;
                             }
                             tr.push(value);
-                            break;
                         }
                         else
-                        {
-                            fatality("Attempting to index %s which is not an array", arrayParam.type);
-                            break;
-                        }
+                            fatality("Attempting to index ", gsTypeName(arrayParam.type), " which is not an array");
+                        break;
+                    }
                     case GsInstructionType.LENGTH:
-                        auto param = tr.pop();
+                    {
+                        GsDynamic param = tr.pop();
                         if (param.type == GsDynamicType.Array)
-                            tr.push(GsDynamic(param.asArray.length));
+                            tr.push(gsNumber(cast(double)param.asArray.length));
                         else if (param.type == GsDynamicType.String)
-                            tr.push(GsDynamic(param.asString.length));
+                            tr.push(gsNumber(cast(double)param.asString.length));
                         else if (param.type == GsDynamicType.Vector)
-                            tr.push(GsDynamic(param.asVector.toVector3f.length));
+                            tr.push(gsNumber(gsVecLength3(param.asVector)));
                         else if (param.type == GsDynamicType.Null)
-                            tr.push(GsDynamic(0.0));
+                            tr.push(gsNumber(0.0));
                         else
-                            tr.push(GsDynamic(1.0));
+                            tr.push(gsNumber(1.0));
                         break;
+                    }
                     case GsInstructionType.PRINT:
-                        writeln(tr.pop());
+                    {
+                        GsDynamic v = tr.pop();
+                        StrBuf pb;
+                        gsAppendValue(&pb, v);
+                        pb.putc('\n');
+                        gsWrite(pb.str());
+                        pb.free();
                         break;
+                    }
                     case GsInstructionType.GLOBAL:
-                        GsDynamic value = GsDynamic(this);
-                        value.owner = mainThread;
+                    {
+                        GsDynamic value = gsObject(&base);
+                        value.owner = cast(void*)mainThread;
                         tr.push(value);
                         break;
+                    }
                     case GsInstructionType.BORROW:
+                    {
                         GsDynamic value = tr.pop();
-                        value.owner = tr;
+                        value.owner = cast(void*)tr;
                         tr.push(value);
                         break;
+                    }
                     case GsInstructionType.ESCAPE:
+                    {
                         GsDynamic value = tr.pop();
-                        value.owner = mainThread;
+                        value.owner = cast(void*)mainThread;
                         tr.push(value);
                         break;
+                    }
                     case GsInstructionType.ARRAY:
+                    {
                         uint region = cast(uint)instruction.operand.asNumber;
-                        size_t len = cast(size_t)tr.pop().asNumber;
+                        double lenValue = tr.pop().asNumber;
+                        size_t len = lenValue > 0.0 ? cast(size_t)lenValue : 0;
                         GsDynamic[] arr;
-                        GsObject owner;
                         if (len > 0)
                         {
-                            if (region == 0)
-                            {
-                                arr = createArray(len);
-                                owner = mainThread;
-                            }
-                            else
-                            {
-                                arr = tr.createArray(len);
-                                owner = tr;
-                            }
+                            arr = regionHeap(tr, region).createArray!GsDynamic(len);
                             for (size_t ai = 0; ai < len; ai++)
-                            {
-                                arr[$ - 1 - ai] = tr.pop();
-                            }
+                                arr[len - 1 - ai] = tr.pop();
                         }
-                        else
-                        {
-                            if (region == 0)
-                                owner = mainThread;
-                            else
-                                owner = tr;
-                        }
-                        GsDynamic result = GsDynamic(arr);
-                        result.owner = owner;
+                        GsDynamic result = gsArray(arr);
+                        result.owner = regionOwner(tr, region);
                         tr.push(result);
                         break;
+                    }
                     case GsInstructionType.ARRAY_DEF:
+                    {
                         uint region = cast(uint)instruction.operand.asNumber;
-                        size_t len = cast(size_t)tr.pop().asNumber;
+                        double lenValue = tr.pop().asNumber;
+                        size_t len = lenValue > 0.0 ? cast(size_t)lenValue : 0;
                         GsDynamic defaultValue = tr.pop();
                         GsDynamic[] arr;
-                        GsObject owner;
                         if (len > 0)
                         {
-                            if (region == 0)
-                            {
-                                arr = createArray(len);
-                                owner = mainThread;
-                            }
+                            arr = regionHeap(tr, region).createArray!GsDynamic(len);
+                            if (defaultValue.type != GsDynamicType.Null)
+                                for (size_t ai = 0; ai < len; ai++)
+                                    arr[ai] = defaultValue;
                             else
-                            {
-                                arr = tr.createArray(len);
-                                owner = tr;
-                            }
+                                for (size_t ai = 0; ai < len; ai++)
+                                    arr[ai] = gsNull();
                         }
-                        else
-                        {
-                            if (region == 0)
-                                owner = mainThread;
-                            else
-                                owner = tr;
-                        }
-                        
-                        if (defaultValue.type != GsDynamicType.Null)
-                            arr[] = defaultValue;
-                        
-                        GsDynamic result = GsDynamic(arr);
-                        result.owner = owner;
+                        GsDynamic result = gsArray(arr);
+                        result.owner = regionOwner(tr, region);
                         tr.push(result);
                         break;
+                    }
                     case GsInstructionType.CALL:
+                    {
                         size_t numParams = cast(size_t)instruction.operand.asNumber;
-                        
-                        auto func = tr.pop();
-                        
-                        GsNativeMethod nativeMethod;
-                        GsNativeFunc nativeFuncPtr;
-                        bool useNativeMethod = false;
-                        bool useNativeFunc = false;
-                        
-                        if (func.type == GsDynamicType.NativeMethod)
+
+                        GsDynamic func = tr.pop();
+
+                        if (func.type == GsDynamicType.NativeMethod ||
+                            func.type == GsDynamicType.NativeFunction)
                         {
-                            nativeMethod = func.asNativeMethod;
-                            useNativeMethod = true;
+                            callNative(tr, func, numParams);
                         }
-                        else if (func.type == GsDynamicType.NativeFunction)
+                        else if (func.type == GsDynamicType.String)
                         {
-                            nativeFuncPtr = func.asNativeFunction;
-                            useNativeFunc = true;
-                        }
-                        else
-                        {
-                            if (func.type == GsDynamicType.String)
+                            string funcName = func.asString;
+
+                            if (numParams > 0 && (func.hintBits & GsSemanticsHint.LibraryFunctionBit))
                             {
-                                string funcName = func.asString;
-                                
-                                if (numParams > 0 && func.hintBits & GsSemanticsHint.LibraryFunctionBit)
+                                GsDynamic firstArgument = tr.peekAt(numParams - 1);
+                                if (firstArgument.type == GsDynamicType.Object)
                                 {
-                                    auto firstArgument = tr.peek(numParams - 1);
-                                    if (firstArgument.type == GsDynamicType.Object)
-                                    {
-                                        GsLibrary lib = cast(GsLibrary)firstArgument.asObject;
-                                        if (lib)
-                                            internalCall(lib, tr, funcName, func.owner, numParams);
-                                        else
-                                            fatality("Attempting to call function \"%s\" with a non-library object");
-                                        break;
-                                    }
-                                }
-                                
-                                internalCall(tr.library, tr, funcName, func.owner, numParams);
-                                break;
-                            }
-                            else
-                            {
-                                fatality("Attempting to call %s, which is not a function", func.type);
-                                break;
-                            }
-                        }
-                        
-                        // Native call: push a new call frame
-                        tr.cp++;
-                        tr.callFrame = &tr.callFrames[tr.cp];
-                        for(size_t pi = 0; pi < tr.callFrame.parameters.length; pi++)
-                        {
-                            if (pi < numParams)
-                            {
-                                GsDynamic value = tr.pop();
-                                
-                                bool allow = true;
-                                if (value.type == GsDynamicType.Object ||
-                                    value.type == GsDynamicType.String ||
-                                    value.type == GsDynamicType.Array)
-                                {
-                                    allow = 
-                                        tr is mainThread || 
-                                        value.owner is null || 
-                                        value.owner is mainThread ||
-                                        func.owner is tr;
-                                }
-                                
-                                if (allow)
-                                    tr.callFrame.parameters[numParams - 1 - pi] = value;
-                                else
-                                {
-                                    fatality("Escaping thread-local reference (use \"escape\" if intended)");
+                                    if (firstArgument.asObject.kind == GsObjectKind.Library)
+                                        internalCall(cast(GsLibrary*)firstArgument.asObject, tr, funcName, func.owner, numParams);
+                                    else
+                                        fatality("Attempting to call function \"", funcName, "\" with a non-library object");
                                     break;
                                 }
                             }
-                            else
-                                tr.callFrame.parameters[pi] = GsDynamic();
+
+                            internalCall(tr.library, tr, funcName, func.owner, numParams);
                         }
-                        tr.callFrame.numParameters = numParams;
-                        tr.callFrame.name = "<native function>";
-                        
-                        GsDynamic result;
-                        if (useNativeMethod)
-                            result = nativeMethod(tr.callFrame.parameters[0..numParams]);
-                        else if (useNativeFunc)
-                            result = nativeFuncPtr(tr.callFrame.parameters[0..numParams]);
-                         
-                        tr.cp--;
-                        tr.callFrame = &tr.callFrames[tr.cp];
-                        tr.push(result);
+                        else
+                            fatality("Attempting to call ", gsTypeName(func.type), ", which is not a function");
                         break;
+                    }
                     case GsInstructionType.RET:
                         if (tr.callDepth > 0)
                         {
                             tr.cp--;
-                            tr.callFrame = &tr.callFrames[tr.cp];
+                            tr.callFrame = tr.frameAt(tr.cp);
                             // Pop the return library and address from the call stack
                             tr.library = tr.callFrame.returnLibrary;
                             tr.ip = tr.callFrame.returnAddress;
@@ -1294,8 +1529,7 @@ class GsVirtualMachine: Owner, GsObject
                         {
                             // Same as return
                             tr.cp--;
-                            tr.callFrame = &tr.callFrames[tr.cp];
-                            // Pop the return library and address from the call stack
+                            tr.callFrame = tr.frameAt(tr.cp);
                             tr.library = tr.callFrame.returnLibrary;
                             tr.ip = tr.callFrame.returnAddress;
                             tr.callDepth--;
@@ -1308,293 +1542,246 @@ class GsVirtualMachine: Owner, GsObject
                         }
                         break;
                     case GsInstructionType.STORE_VAR:
+                    {
                         size_t vIndex = cast(size_t)instruction.operand.asNumber;
-                        tr.callFrames[tr.cp].localVariables[vIndex] = tr.peek(); // Store a stack value into a local variable
-                        break;
-                    case GsInstructionType.LOAD_VAR:
-                        size_t vIndex = cast(size_t)instruction.operand.asNumber;
-                        tr.push(tr.callFrames[tr.cp].localVariables[vIndex]); // Load a local variable onto the stack
-                        break;
-                    case GsInstructionType.STORE_ARG:
-                        size_t vIndex = cast(size_t)instruction.operand.asNumber;
-                        tr.callFrames[tr.cp].parameters[vIndex] = tr.peek(); // Store a stack value into a parameter
-                        break;
-                    case GsInstructionType.LOAD_ARG:
-                        size_t vIndex = cast(size_t)instruction.operand.asNumber;
-                        tr.push(tr.callFrames[tr.cp].parameters[vIndex]); // Load a parameter onto the stack
-                        break;
-                    case GsInstructionType.LOAD_ARGS:
-                        auto frame = &tr.callFrames[tr.cp];
-                        tr.push(GsDynamic(frame.parameters[0..frame.numParameters])); // Load all parameters onto the stack
-                        break;
-                    case GsInstructionType.GLOBAL_STORE_VAR:
-                        size_t vIndex = cast(size_t)instruction.operand.asNumber;
-                        auto value = tr.peek();
-                        if (value.type == GsDynamicType.Object ||
-                            value.type == GsDynamicType.String ||
-                            value.type == GsDynamicType.Array)
-                        {
-                            if (value.owner is null || value.owner is mainThread)
-                            {
-                                // Store a value into a global variable
-                                tr.library.rootVariables[vIndex] = value;
-                                break;
-                            }
-                            else
-                            {
-                                fatality("Escaping thread-local reference (use \"escape\" if intended)");
-                                break;
-                            }
-                        }
+                        if (vIndex >= GS_MAX_LOCALS)
+                            fatality("Too many local variables");
                         else
+                            tr.callFrame.localVariables[vIndex] = tr.peek();
+                        break;
+                    }
+                    case GsInstructionType.LOAD_VAR:
+                    {
+                        size_t vIndex = cast(size_t)instruction.operand.asNumber;
+                        if (vIndex >= GS_MAX_LOCALS)
+                            fatality("Too many local variables");
+                        else
+                            tr.push(tr.callFrame.localVariables[vIndex]);
+                        break;
+                    }
+                    case GsInstructionType.STORE_ARG:
+                    {
+                        size_t vIndex = cast(size_t)instruction.operand.asNumber;
+                        if (vIndex >= GS_MAX_PARAMS)
+                            fatality("Too many arguments");
+                        else
+                            tr.callFrame.parameters[vIndex] = tr.peek();
+                        break;
+                    }
+                    case GsInstructionType.LOAD_ARG:
+                    {
+                        size_t vIndex = cast(size_t)instruction.operand.asNumber;
+                        if (vIndex >= GS_MAX_PARAMS)
+                            fatality("Too many arguments");
+                        else
+                            tr.push(tr.callFrame.parameters[vIndex]);
+                        break;
+                    }
+                    case GsInstructionType.LOAD_ARGS:
+                    {
+                        GsCallFrame* frame = tr.callFrame;
+                        tr.push(gsArray(frame.parameters[0 .. frame.numParameters]));
+                        break;
+                    }
+                    case GsInstructionType.GLOBAL_STORE_VAR:
+                    {
+                        size_t vIndex = cast(size_t)instruction.operand.asNumber;
+                        if (vIndex >= 128)
                         {
-                            // Store a value into a global variable
-                            tr.library.rootVariables[vIndex] = value;
+                            fatality("Too many global variables");
                             break;
                         }
-                    case GsInstructionType.GLOBAL_LOAD_VAR:
-                        size_t vIndex = cast(size_t)instruction.operand.asNumber;
-                        tr.push(tr.library.rootVariables[vIndex]); // Load a global variable onto the stack
-                        break;
-                    case GsInstructionType.NEW:
-                        uint region = cast(uint)instruction.operand.asNumber;
-                        GsObject obj;
-                        GsObject owner;
-                        if (region == 0)
-                        {
-                            obj = createObject();
-                            owner = mainThread;
-                        }
+                        GsDynamic value = tr.peek();
+                        if (isRefType(value.type) &&
+                            !(value.owner is null || value.owner is cast(void*)mainThread))
+                            fatality("Escaping thread-local reference (use \"escape\" if intended)");
                         else
-                        {
+                            tr.library.rootVariables[vIndex] = value;
+                        break;
+                    }
+                    case GsInstructionType.GLOBAL_LOAD_VAR:
+                    {
+                        size_t vIndex = cast(size_t)instruction.operand.asNumber;
+                        if (vIndex >= 128)
+                            fatality("Too many global variables");
+                        else
+                            tr.push(tr.library.rootVariables[vIndex]);
+                        break;
+                    }
+                    case GsInstructionType.NEW:
+                    {
+                        uint region = cast(uint)instruction.operand.asNumber;
+                        GsObject* obj;
+                        if (region == 0)
+                            obj = createObject();
+                        else
                             obj = tr.createObject();
-                            owner = tr;
-                        }
-                        GsDynamic result = GsDynamic(obj);
-                        result.owner = owner;
+                        GsDynamic result = gsObject(obj);
+                        result.owner = regionOwner(tr, region);
                         tr.push(result);
                         break;
+                    }
                     case GsInstructionType.REUSE:
+                    {
                         uint region = cast(uint)instruction.operand.asNumber;
-                        auto param = tr.pop();
+                        GsDynamic param = tr.pop();
                         if (param.type == GsDynamicType.Object)
                         {
-                            GsObject newObj;
-                            GsObject owner;
+                            GsObject* newObj;
                             if (region == 0)
-                            {
                                 newObj = createObject();
-                                owner = mainThread;
-                            }
                             else
-                            {
                                 newObj = tr.createObject();
-                                owner = tr;
-                            }
-                            newObj.setPrototype(param.asObject);
-                            GsDynamic result = GsDynamic(newObj);
-                            result.owner = owner;
+                            gsObjSetPrototype(newObj, param.asObject);
+                            GsDynamic result = gsObject(newObj);
+                            result.owner = regionOwner(tr, region);
                             tr.push(result);
                         }
                         else
-                        {
-                            fatality("Attempting to reuse ", param.type);
-                        }
+                            fatality("Attempting to reuse ", gsTypeName(param.type));
                         break;
+                    }
                     case GsInstructionType.GET:
-                        auto key = instruction.operand.asString;
-                        auto storageObj = tr.pop();
+                    {
+                        string key = instruction.operand.asString;
+                        GsDynamic storageObj = tr.pop();
                         if (storageObj.type == GsDynamicType.Object)
                         {
-                            GsDynamic value = storageObj.asObject.get(key);
+                            GsDynamic value = gsObjGet(storageObj.asObject, key);
                             value.owner = storageObj.owner;
                             tr.push(value);
                         }
                         else
-                        {
-                            fatality("Attempting to read member \"%s\" of %s", key, storageObj.type);
-                        }
+                            fatality("Attempting to read member \"", key, "\" of ", gsTypeName(storageObj.type));
                         break;
+                    }
                     case GsInstructionType.SET:
-                        auto key = instruction.operand.asString;
-                        auto storageObj = tr.pop();
-                        auto value = tr.pop();
+                    {
+                        string key = instruction.operand.asString;
+                        GsDynamic storageObj = tr.pop();
+                        GsDynamic value = tr.pop();
                         if (storageObj.type == GsDynamicType.Object)
                         {
-                            if (value.type == GsDynamicType.Object ||
-                                value.type == GsDynamicType.String ||
-                                value.type == GsDynamicType.Array)
-                            {
-                                if (value.owner is null || 
-                                    value.owner is mainThread || 
-                                    value.owner is storageObj.asObject ||
-                                    value.owner is storageObj.owner)
-                                {
-                                    storageObj.asObject.set(key, value);
-                                    tr.push(value);
-                                    break;
-                                }
-                                else
-                                {
-                                    fatality("Escaping thread-local reference (use \"escape\" if intended)");
-                                    break;
-                                }
-                            }
+                            if (isRefType(value.type) &&
+                                !(value.owner is null ||
+                                  value.owner is cast(void*)mainThread ||
+                                  value.owner is cast(void*)storageObj.asObject ||
+                                  value.owner is storageObj.owner))
+                                fatality("Escaping thread-local reference (use \"escape\" if intended)");
                             else
                             {
-                                storageObj.asObject.set(key, value);
+                                gsObjSet(storageObj.asObject, key, value);
                                 tr.push(value);
-                                break;
                             }
                         }
                         else
-                        {
-                            fatality("Attempting to write member \"%s\" of %s", key, storageObj.type);
-                        }
+                            fatality("Attempting to write member \"", key, "\" of ", gsTypeName(storageObj.type));
                         break;
+                    }
                     case GsInstructionType.INIT_SET:
-                        auto key = instruction.operand.asString;
-                        auto value = tr.pop();
-                        auto storageObj = tr.peek();
+                    {
+                        string key = instruction.operand.asString;
+                        GsDynamic value = tr.pop();
+                        GsDynamic storageObj = tr.peek();
                         if (storageObj.type == GsDynamicType.Object)
                         {
-                            if (value.type == GsDynamicType.Object ||
-                                value.type == GsDynamicType.String ||
-                                value.type == GsDynamicType.Array)
-                            {
-                                if (value.owner is null || 
-                                    value.owner is mainThread || 
-                                    value.owner is storageObj.asObject ||
-                                    value.owner is storageObj.owner)
-                                {
-                                    storageObj.asObject.set(key, value);
-                                    break;
-                                }
-                                else
-                                {
-                                    fatality("Escaping thread-local reference (use \"escape\" if intended)");
-                                    break;
-                                }
-                            }
+                            if (isRefType(value.type) &&
+                                !(value.owner is null ||
+                                  value.owner is cast(void*)mainThread ||
+                                  value.owner is cast(void*)storageObj.asObject ||
+                                  value.owner is storageObj.owner))
+                                fatality("Escaping thread-local reference (use \"escape\" if intended)");
                             else
-                            {
-                                storageObj.asObject.set(key, value);
-                                break;
-                            }
+                                gsObjSet(storageObj.asObject, key, value);
                         }
                         else
-                        {
-                            fatality("Attempting to write member \"%s\" of %s", key, storageObj.type);
-                        }
+                            fatality("Attempting to write member \"", key, "\" of ", gsTypeName(storageObj.type));
                         break;
+                    }
                     case GsInstructionType.CONTAINS:
-                        auto key = instruction.operand.asString;
-                        auto storageObj = tr.pop();
+                    {
+                        string key = instruction.operand.asString;
+                        GsDynamic storageObj = tr.pop();
                         if (storageObj.type == GsDynamicType.Object)
-                        {
-                            tr.push(GsDynamic(storageObj.asObject.contains(key)));
-                        }
+                            tr.push(gsBool(gsObjContains(storageObj.asObject, key)));
                         else
-                        {
-                            fatality("Attempting to read member \"%s\" of %s", key, storageObj.type);
-                        }
+                            fatality("Attempting to read member \"", key, "\" of ", gsTypeName(storageObj.type));
                         break;
+                    }
                     case GsInstructionType.SPAWN:
+                    {
                         size_t numParams = cast(size_t)instruction.operand.asNumber;
-                        auto func = tr.pop();
-                        if (func.type == GsDynamicType.String)
+                        GsDynamic func = tr.pop();
+                        if (func.type != GsDynamicType.String)
                         {
-                            string jumpLabel = func.asString;
-                            if (jumpLabel in tr.library.jumpTable)
-                            {
-                                auto payloadParam = tr.pop();
-                                GsObject payload = null;
-                                if (payloadParam.type == GsDynamicType.Object)
-                                {
-                                    payload = payloadParam.asObject;
-                                }
-                                else if (payloadParam.type != GsDynamicType.Null)
-                                {
-                                    fatality("Attempting to payload a thread with %s, which is not an object", payloadParam.type);
-                                    break;
-                                }
-                                
-                                GsThread newThread;
-                                
-                                // Look for a free thread
-                                for (size_t ti = 0; ti < threads.length; ti++)
-                                {
-                                    auto t = threads.data[ti];
-                                    if (t.status == GsThreadStatus.Free)
-                                    {
-                                        newThread = t;
-                                        break;
-                                    }
-                                }
-                                
-                                if (newThread is null)
-                                {
-                                    // No free thread, create a new one
-                                    newThread = New!GsThread(this);
-                                    threads.append(newThread);
-                                }
-                                
-                                if (payload is null)
-                                    payload = newThread.createObject();
-                                newThread.setPayload(payload);
-                                newThread.library = tr.library;
-                                
-                                // Add to linked list
-                                newThread.prev = tr;
-                                if (tr.next)
-                                {
-                                    tr.next.prev = newThread;
-                                    newThread.next = tr.next;
-                                }
-                                tr.next = newThread;
-                                
-                                auto cf = &newThread.callFrames[0];
-                                cf.parameters[0] = GsDynamic(newThread);
-                                for(size_t i = 0; i < numParams; i++)
-                                {
-                                    cf.parameters[1 + numParams - 1 - i] = tr.pop();
-                                }
-                                for(size_t pi = numParams + 1; pi < cf.parameters.length; pi++)
-                                {
-                                    cf.parameters[pi] = GsDynamic();
-                                }
-                                cf.numParameters = numParams + 1;
-                                cf.name = jumpLabel;
-                                
-                                newThread.start(newThread.library.jumpTable[jumpLabel], 0);
-                                numActiveThreads++;
-                                
-                                tr.push(GsDynamic(newThread));
-                            }
-                            else
-                            {
-                                fatality("Unknown jump label %s", jumpLabel);
-                            }
+                            fatality("Attempting to spawn ", gsTypeName(func.type), ", which is not a function");
+                            break;
                         }
-                        else
+                        string jumpLabel = func.asString;
+                        size_t* labelIp = tr.library.jumpTable.find(jumpLabel);
+                        if (labelIp is null)
                         {
-                            fatality("Attempting to spawn %s, which is not a function", func.type);
+                            fatality("Unknown jump label ", jumpLabel);
+                            break;
                         }
+                        if (numParams + 1 > GS_MAX_PARAMS)
+                        {
+                            fatality("Too many arguments in a spawn of ", jumpLabel);
+                            break;
+                        }
+
+                        GsDynamic payloadParam = tr.pop();
+                        GsObject* payload = null;
+                        if (payloadParam.type == GsDynamicType.Object)
+                            payload = payloadParam.asObject;
+                        else if (payloadParam.type != GsDynamicType.Null)
+                        {
+                            fatality("Attempting to payload a thread with ", gsTypeName(payloadParam.type), ", which is not an object");
+                            break;
+                        }
+
+                        GsThread* newThread = acquireThread();
+
+                        if (payload is null)
+                            payload = newThread.createObject();
+                        newThread.setPayload(payload);
+                        newThread.library = tr.library;
+
+                        // Add to linked list
+                        linkAfter(tr, newThread);
+
+                        GsCallFrame* cf = newThread.frameAt(0);
+                        cf.parameters[0] = gsObject(&newThread.base);
+                        for (size_t i = 0; i < numParams; i++)
+                            cf.parameters[1 + numParams - 1 - i] = tr.pop();
+                        for (size_t pi = numParams + 1; pi < GS_MAX_PARAMS; pi++)
+                            cf.parameters[pi] = gsNull();
+                        cf.numParameters = numParams + 1;
+                        cf.name = jumpLabel;
+
+                        newThread.start(*labelIp, 0);
+                        numActiveThreads++;
+
+                        tr.push(gsObject(&newThread.base));
                         break;
+                    }
                     case GsInstructionType.AWAIT:
-                        auto param = tr.peek();
+                    case GsInstructionType.SYNC:
+                    {
+                        bool isAwait = instruction.type == GsInstructionType.AWAIT;
+                        GsDynamic param = tr.peek();
                         if (param.type == GsDynamicType.Object)
                         {
-                            GsThread paramThread = cast(GsThread)param.asObject;
-                            if (paramThread)
+                            if (param.asObject.kind == GsObjectKind.Thread)
                             {
+                                GsThread* paramThread = cast(GsThread*)param.asObject;
                                 if (paramThread.status != GsThreadStatus.Running)
                                 {
                                     tr.status = GsThreadStatus.Running;
                                     tr.pop();
                                     tr.push(paramThread.yieldValue);
-                                    
-                                    if (paramThread.status == GsThreadStatus.Paused)
+
+                                    if (isAwait && paramThread.status == GsThreadStatus.Paused)
                                         paramThread.status = GsThreadStatus.Running;
                                 }
                                 else
@@ -1604,46 +1791,15 @@ class GsVirtualMachine: Owner, GsObject
                                 }
                             }
                             else
-                            {
-                                fatality("Attempting to await non-thread object", param.type);
-                            }
+                                fatality(isAwait ? "Attempting to await non-thread object" : "Attempting to sync non-thread object");
                         }
                         else
-                        {
-                            fatality("Attempting to await %s, which is not a thread", param.type);
-                        }
+                            fatality(isAwait ? "Attempting to await " : "Attempting to sync ", gsTypeName(param.type), ", which is not a thread");
                         break;
-                    case GsInstructionType.SYNC:
-                        auto param = tr.peek();
-                        if (param.type == GsDynamicType.Object)
-                        {
-                            GsThread paramThread = cast(GsThread)param.asObject;
-                            if (paramThread)
-                            {
-                                if (paramThread.status != GsThreadStatus.Running)
-                                {
-                                    tr.status = GsThreadStatus.Running;
-                                    tr.pop();
-                                    tr.push(paramThread.yieldValue);
-                                }
-                                else
-                                {
-                                    tr.status = GsThreadStatus.Waiting;
-                                    tr.ip--;
-                                }
-                            }
-                            else
-                            {
-                                fatality("Attempting to sync non-thread object", param.type);
-                            }
-                        }
-                        else
-                        {
-                            fatality("Attempting to sync %s, which is not a thread", param.type);
-                        }
-                        break;
+                    }
                     case GsInstructionType.ERROR:
-                        auto param = tr.pop();
+                    {
+                        GsDynamic param = tr.pop();
                         if (param.type == GsDynamicType.String)
                         {
                             GsDynamic errorValue = param;
@@ -1651,651 +1807,237 @@ class GsVirtualMachine: Owner, GsObject
                             tr.push(errorValue);
                         }
                         else
-                        {
-                            fatality("Error value cannot be constructed from %s", param.type);
-                        }
+                            fatality("Error value cannot be constructed from ", gsTypeName(param.type));
                         break;
+                    }
                     case GsInstructionType.RAISE:
+                    {
+                        GsDynamic param = tr.pop();
+                        tr.yieldValue = param;
                         if (tr is mainThread)
                         {
-                            auto param = tr.pop();
-                            tr.yieldValue = param;
-                            string msg = param.toString;
+                            Arena* h = &heap;
+                            string msg = gsToString(h, param);
                             if (msg.length == 0)
                                 msg = "Error raised in main thread";
                             fatality(msg);
                         }
                         else
-                        {
-                            auto param = tr.pop();
-                            tr.yieldValue = param;
                             tr.finalize();
-                        }
                         break;
+                    }
                     case GsInstructionType.VEC0:
-                        tr.push(GsDynamic(GsVector(0.0)));
+                        tr.push(gsVectorValue(gsVectorScalar(0.0)));
                         break;
                     case GsInstructionType.VEC1:
-                        auto e1 = tr.pop();
-                        if (e1.type != GsDynamicType.Number)
-                        {
-                            fatality("Cannot make a vector from %s", e1.type);
+                    {
+                        GsDynamic e1 = tr.pop();
+                        if (!needMakeVector(e1))
                             break;
-                        }
-                        tr.push(GsDynamic(GsVector(e1.asNumber)));
+                        tr.push(gsVectorValue(gsVectorScalar(e1.asNumber)));
                         break;
+                    }
                     case GsInstructionType.VEC2:
-                        auto e2 = tr.pop();
-                        auto e1 = tr.pop();
-                        if (e1.type != GsDynamicType.Number)
-                        {
-                            fatality("Cannot make a vector from %s", e1.type);
+                    {
+                        GsDynamic e2 = tr.pop();
+                        GsDynamic e1 = tr.pop();
+                        if (!needMakeVector(e1) || !needMakeVector(e2))
                             break;
-                        }
-                        if (e2.type != GsDynamicType.Number)
-                        {
-                            fatality("Cannot make a vector from %s", e2.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(GsVector(e1.asNumber, e2.asNumber)));
+                        tr.push(gsVectorValue(gsVector(e1.asNumber, e2.asNumber, 0.0, 0.0)));
                         break;
+                    }
                     case GsInstructionType.VEC3:
-                        auto e3 = tr.pop();
-                        auto e2 = tr.pop();
-                        auto e1 = tr.pop();
-                        if (e1.type != GsDynamicType.Number)
-                        {
-                            fatality("Cannot make a vector from %s", e1.type);
+                    {
+                        GsDynamic e3 = tr.pop();
+                        GsDynamic e2 = tr.pop();
+                        GsDynamic e1 = tr.pop();
+                        if (!needMakeVector(e1) || !needMakeVector(e2) || !needMakeVector(e3))
                             break;
-                        }
-                        if (e2.type != GsDynamicType.Number)
-                        {
-                            fatality("Cannot make a vector from %s", e2.type);
-                            break;
-                        }
-                        if (e3.type != GsDynamicType.Number)
-                        {
-                            fatality("Cannot make a vector from %s", e3.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(GsVector(e1.asNumber, e2.asNumber, e3.asNumber)));
+                        tr.push(gsVectorValue(gsVector(e1.asNumber, e2.asNumber, e3.asNumber, 0.0)));
                         break;
+                    }
                     case GsInstructionType.VEC4:
-                        auto e4 = tr.pop();
-                        auto e3 = tr.pop();
-                        auto e2 = tr.pop();
-                        auto e1 = tr.pop();
-                        if (e1.type != GsDynamicType.Number)
-                        {
-                            fatality("Cannot make a vector from %s", e1.type);
+                    {
+                        GsDynamic e4 = tr.pop();
+                        GsDynamic e3 = tr.pop();
+                        GsDynamic e2 = tr.pop();
+                        GsDynamic e1 = tr.pop();
+                        if (!needMakeVector(e1) || !needMakeVector(e2) || !needMakeVector(e3) || !needMakeVector(e4))
                             break;
-                        }
-                        if (e2.type != GsDynamicType.Number)
-                        {
-                            fatality("Cannot make a vector from %s", e2.type);
-                            break;
-                        }
-                        if (e3.type != GsDynamicType.Number)
-                        {
-                            fatality("Cannot make a vector from %s", e3.type);
-                            break;
-                        }
-                        if (e4.type != GsDynamicType.Number)
-                        {
-                            fatality("Cannot make a vector from %s", e4.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(GsVector(e1.asNumber, e2.asNumber, e3.asNumber, e4.asNumber)));
+                        tr.push(gsVectorValue(gsVector(e1.asNumber, e2.asNumber, e3.asNumber, e4.asNumber)));
                         break;
+                    }
                     case GsInstructionType.ABS:
-                        auto v = tr.pop();
-                        if (v.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"abs\": %s", v.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(abs(v.asNumber)));
+                        unaryMath(tr, instruction.type, "abs");
                         break;
                     case GsInstructionType.FLOOR:
-                        auto v = tr.pop();
-                        if (v.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"floor\": %s", v.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(floor(v.asNumber)));
+                        unaryMath(tr, instruction.type, "floor");
                         break;
                     case GsInstructionType.CEIL:
-                        auto v = tr.pop();
-                        if (v.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"ceil\": %s", v.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(ceil(v.asNumber)));
+                        unaryMath(tr, instruction.type, "ceil");
                         break;
                     case GsInstructionType.ROUND:
-                        auto v = tr.pop();
-                        if (v.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"round\": %s", v.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(round(v.asNumber)));
+                        unaryMath(tr, instruction.type, "round");
                         break;
                     case GsInstructionType.SIGN:
-                        auto v = tr.pop();
-                        if (v.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"sign\": %s", v.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(sign(v.asNumber)));
+                        unaryMath(tr, instruction.type, "sign");
                         break;
                     case GsInstructionType.SQRT:
-                        auto v = tr.pop();
-                        if (v.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"sqrt\": %s", v.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(sqrt(v.asNumber)));
+                        unaryMath(tr, instruction.type, "sqrt");
                         break;
                     case GsInstructionType.SIN:
-                        auto v = tr.pop();
-                        if (v.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"sin\": %s", v.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(sin(v.asNumber)));
+                        unaryMath(tr, instruction.type, "sin");
                         break;
                     case GsInstructionType.COS:
-                        auto v = tr.pop();
-                        if (v.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"cos\": %s", v.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(cos(v.asNumber)));
+                        unaryMath(tr, instruction.type, "cos");
                         break;
                     case GsInstructionType.TAN:
-                        auto v = tr.pop();
-                        if (v.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"tan\": %s", v.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(tan(v.asNumber)));
+                        unaryMath(tr, instruction.type, "tan");
                         break;
                     case GsInstructionType.ATAN2:
-                        auto x = tr.pop();
-                        auto y = tr.pop();
-                        if (y.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"atan2\": %s", y.type);
+                    {
+                        GsDynamic x = tr.pop();
+                        GsDynamic y = tr.pop();
+                        if (!needNumber(y, "atan2") || !needNumber(x, "atan2"))
                             break;
-                        }
-                        if (x.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"atan2\": %s", x.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(atan2(y.asNumber, x.asNumber)));
+                        tr.push(gsNumber(atan2(y.asNumber, x.asNumber)));
                         break;
+                    }
                     case GsInstructionType.RANDOM:
-                        tr.push(GsDynamic(uniform(0.0, 1.0)));
+                        tr.push(gsNumber(gsRandom()));
                         break;
                     case GsInstructionType.MIN:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"min\": %s", a.type);
+                    {
+                        GsDynamic b = tr.pop();
+                        GsDynamic a = tr.pop();
+                        if (!needNumber(a, "min") || !needNumber(b, "min"))
                             break;
-                        }
-                        if (b.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"min\": %s", b.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(min(a.asNumber, b.asNumber)));
+                        tr.push(gsNumber(gsMin(a.asNumber, b.asNumber)));
                         break;
+                    }
                     case GsInstructionType.MAX:
-                        auto b = tr.pop();
-                        auto a = tr.pop();
-                        if (a.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"max\": %s", a.type);
+                    {
+                        GsDynamic b = tr.pop();
+                        GsDynamic a = tr.pop();
+                        if (!needNumber(a, "max") || !needNumber(b, "max"))
                             break;
-                        }
-                        if (b.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"max\": %s", b.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(max(a.asNumber, b.asNumber)));
+                        tr.push(gsNumber(gsMax(a.asNumber, b.asNumber)));
                         break;
+                    }
                     case GsInstructionType.CLAMP:
-                        auto ma = tr.pop();
-                        auto mi = tr.pop();
-                        auto v = tr.pop();
-                        if (v.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"clamp\": %s", v.type);
+                    {
+                        GsDynamic ma = tr.pop();
+                        GsDynamic mi = tr.pop();
+                        GsDynamic v = tr.pop();
+                        if (!needNumber(v, "clamp") || !needNumber(mi, "clamp") || !needNumber(ma, "clamp"))
                             break;
-                        }
-                        if (mi.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"clamp\": %s", mi.type);
-                            break;
-                        }
-                        if (ma.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"clamp\": %s", ma.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(clamp(v.asNumber, mi.asNumber, ma.asNumber)));
+                        tr.push(gsNumber(gsClamp(v.asNumber, mi.asNumber, ma.asNumber)));
                         break;
+                    }
                     case GsInstructionType.LERP:
-                        auto t = tr.pop();
-                        auto ma = tr.pop();
-                        auto mi = tr.pop();
-                        if (mi.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"lerp\": %s", mi.type);
+                    {
+                        GsDynamic t = tr.pop();
+                        GsDynamic ma = tr.pop();
+                        GsDynamic mi = tr.pop();
+                        if (!needNumber(mi, "lerp") || !needNumber(ma, "lerp") || !needNumber(t, "lerp"))
                             break;
-                        }
-                        if (ma.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"lerp\": %s", ma.type);
-                            break;
-                        }
-                        if (t.type != GsDynamicType.Number)
-                        {
-                            fatality("Unsupported argument type for \"clamp\": %s", t.type);
-                            break;
-                        }
-                        tr.push(GsDynamic(lerp(mi.asNumber, ma.asNumber, t.asNumber)));
+                        tr.push(gsNumber(gsLerp(mi.asNumber, ma.asNumber, t.asNumber)));
                         break;
+                    }
                     case GsInstructionType.VNORM:
-                        auto v = tr.pop();
-                        if (v.type != GsDynamicType.Vector)
-                        {
-                            fatality("Unsupported argument type for \"normalize\": %s", v.type);
+                    {
+                        GsDynamic v = tr.pop();
+                        if (!needVector(v, "normalize"))
                             break;
-                        }
-                        auto vec = v.asVector.toVector4f;
-                        tr.push(GsDynamic(GsVector(vec.normalized)));
+                        tr.push(gsVectorValue(gsVecNormalized4(v.asVector)));
                         break;
+                    }
                     case GsInstructionType.VDOT:
-                        auto v2 = tr.pop();
-                        auto v1 = tr.pop();
-                        if (v1.type != GsDynamicType.Vector)
-                        {
-                            fatality("Unsupported argument type for \"dot\": %s", v1.type);
+                    {
+                        GsDynamic v2 = tr.pop();
+                        GsDynamic v1 = tr.pop();
+                        if (!needVector(v1, "dot") || !needVector(v2, "dot"))
                             break;
-                        }
-                        if (v2.type != GsDynamicType.Vector)
-                        {
-                            fatality("Unsupported argument type for \"dot\": %s", v2.type);
-                            break;
-                        }
-                        auto vec1 = v1.asVector.toVector3f;
-                        auto vec2 = v2.asVector.toVector3f;
-                        tr.push(GsDynamic(dot(vec1, vec2)));
+                        tr.push(gsNumber(gsVecDot3(v1.asVector, v2.asVector)));
                         break;
+                    }
                     case GsInstructionType.VCROSS:
-                        auto v2 = tr.pop();
-                        auto v1 = tr.pop();
-                        if (v1.type != GsDynamicType.Vector)
-                        {
-                            fatality("Unsupported argument type for \"cross\": %s", v1.type);
+                    {
+                        GsDynamic v2 = tr.pop();
+                        GsDynamic v1 = tr.pop();
+                        if (!needVector(v1, "cross") || !needVector(v2, "cross"))
                             break;
-                        }
-                        if (v2.type != GsDynamicType.Vector)
-                        {
-                            fatality("Unsupported argument type for \"cross\": %s", v2.type);
-                            break;
-                        }
-                        auto vec1 = v1.asVector.toVector3f;
-                        auto vec2 = v2.asVector.toVector3f;
-                        tr.push(GsDynamic(GsVector(cross(vec1, vec2))));
+                        tr.push(gsVectorValue(gsVecCross3(v1.asVector, v2.asVector)));
                         break;
+                    }
                     case GsInstructionType.VDIST:
-                        auto v2 = tr.pop();
-                        auto v1 = tr.pop();
-                        if (v1.type != GsDynamicType.Vector)
-                        {
-                            fatality("Unsupported argument type for \"distance\": %s", v1.type);
+                    {
+                        GsDynamic v2 = tr.pop();
+                        GsDynamic v1 = tr.pop();
+                        if (!needVector(v1, "distance") || !needVector(v2, "distance"))
                             break;
-                        }
-                        if (v2.type != GsDynamicType.Vector)
-                        {
-                            fatality("Unsupported argument type for \"distance\": %s", v2.type);
-                            break;
-                        }
-                        auto vec1 = v1.asVector.toVector3f;
-                        auto vec2 = v2.asVector.toVector3f;
-                        tr.push(GsDynamic(distance(vec1, vec2)));
+                        tr.push(gsNumber(gsVecDistance3(v1.asVector, v2.asVector)));
+                        break;
+                    }
+                    case GsInstructionType.CONV:
+                        doConv(tr, instruction.operand);
+                        break;
+                    case GsInstructionType.CHR:
+                        doChr(tr);
                         break;
                     case GsInstructionType.HALT:
                         tr.finalize();
                         break;
                     default:
-                        fatality("Unsupported instruction: %s", instruction.type);
+                        fatality("Unsupported instruction");
                         break;
                 }
-                
-                tr = tr.next;
+
+                tr = (tr !is mainThread && tr.status == GsThreadStatus.Stopped)
+                    ? savedNext
+                    : tr.next;
             }
-            
+
             if (numActiveThreads == 0)
                 running = false;
         }
     }
 }
 
-enum GsThreadStatus
+/// Creates a virtual machine with the standard library. Free it with gsVmDestroy().
+GsVirtualMachine* gsVmCreate()
 {
-    Free = 0,    // Thread is idle and ready for running
-    Running = 1, // Thread is progressing
-    Paused = 2,  // Thread is paused
-    Waiting = 3, // Thread is waiting for output from another thread (spinlock)
-    Blocked = 4, // Thread is blocked via a synchronization primitive
-    Stopped = 5  // Thread has terminated execution
+    GsVirtualMachine* vm = cast(GsVirtualMachine*)calloc(1, GsVirtualMachine.sizeof);
+    if (vm is null)
+        outOfMemory();
+    vm.base.kind = GsObjectKind.Vm;
+    vm.heap.setBlockSize(10 * 1024);
+
+    vm.mainLibrary = gsNewLibrary(&vm.heap, "main");
+
+    vm.globals.set("builtins", gsObject(&gsCreateBuiltins(&vm.heap).base));
+    vm.globals.set("lib", gsObject(&gsCreateLibrarian(vm).base));
+    vm.globals.set("string", gsObject(&gsCreateStr(&vm.heap).base));
+    vm.globals.set("io", gsObject(&gsCreateIO(&vm.heap).base));
+    vm.globals.set("time", gsObject(&gsCreateTime(&vm.heap).base));
+    vm.globals.set("channel", gsNativeMethod(gsBind(&vm.heap, &vmCreateChannel, vm)));
+
+    vm.mainThread = gsNewThread(vm);
+    vm.mainThread.setPayload(&vm.base);
+    vm.mainThread.library = vm.mainLibrary;
+    vm.mainThread.frameAt(0).name = vm.mainLibrary.name;
+    vm.threads.append(vm.mainThread);
+    vm.currentThread = vm.mainThread;
+
+    return vm;
 }
 
-class GsThread: Owner, GsObject
+void gsVmDestroy(GsVirtualMachine* vm)
 {
-    GsVirtualMachine vm;
-    GsObject payload;
-    GsDynamic[] stack;             // Expression stack
-    GsCallFrame[] callFrames;      // Call stack
-    size_t ip;                     // Instruction pointer
-    size_t sp;                     // Stack pointer
-    size_t cp;                     // Call stack pointer
-    size_t callDepth = 1;
-    
-    GsArena heap;                  // Isolated heap
-    GsLibrary library;             // Current library
-    GsCallFrame* callFrame;        // Current call frame
-    
-    GsThreadStatus status;
-    GsDynamic yieldValue;          // Register for yielded/returned value
-    
-    GsThread prev = null;          // Doubly linked list of threads
-    GsThread next = null;          //
-    
-    this(GsVirtualMachine vm)
-    {
-        super(vm);
-        
-        this.vm = vm;
-        
-        heap = New!GsArena(1024, this);
-        
-        stack = New!(GsDynamic[])(256);
-        callFrames = New!(GsCallFrame[])(256);
-        callFrame = &callFrames[0];
-        
-        status = GsThreadStatus.Free;
-        
-        ip = 0;
-        sp = 0;
-        cp = 0;
-        
-        yieldValue = GsDynamic();
-    }
-    
-    ~this()
-    {
-        Delete(stack);
-        Delete(callFrames);
-    }
-    
-    void setPayload(GsObject payload)
-    {
-        this.payload = payload;
-        this.payload.set("pause", GsDynamic(&bindPause));
-        this.payload.set("resume", GsDynamic(&bindResume));
-        this.payload.set("release", GsDynamic(&bindRelease));
-        this.payload.set("running", GsDynamic(0.0));
-    }
-    
-    GsDynamic get(string key)
-    {
-        if (payload)
-            return payload.get(key);
-        else
-            return GsDynamic();
-    }
-    
-    void set(string key, GsDynamic value)
-    {
-        if (payload)
-            return payload.set(key, value);
-    }
-    
-    bool contains(string key)
-    {
-        if (payload)
-            return payload.contains(key);
-        else
-            return false;
-    }
-    
-    void setPrototype(GsObject proto)
-    {
-        if (payload)
-            payload.setPrototype(proto);
-    }
-    
-    // Stack manipulation methods
-    GsDynamic pop()
-    {
-        if (sp == 0)
-        {
-            vm.fatality("Stack underflow");
-            return GsDynamic();
-        }
-        else
-            return stack[--sp];
-    }
-
-    GsDynamic peek()
-    {
-        if (sp == 0)
-        {
-            vm.fatality("Stack is empty");
-            return GsDynamic();
-        }
-        else
-            return stack[sp - 1];
-    }
-    
-    GsDynamic peek(size_t offset)
-    {
-        if (sp == 0)
-        {
-            vm.fatality("Stack is empty");
-            return GsDynamic();
-        }
-        else
-            return stack[sp - 1 - offset];
-    }
-
-    void push(GsDynamic value)
-    {
-        if (sp >= stack.length)
-        {
-            vm.fatality("Stack overflow");
-        }
-        else
-            stack[sp++] = value;
-    }
-    
-    GsObject createObject()
-    {
-        return heap.create!GsArenaObject(heap);
-    }
-    
-    GsDynamic[] createArray(size_t len)
-    {
-        return heap.create!(GsDynamic[])(len);
-    }
-    
-    void pause()
-    {
-        if (status == GsThreadStatus.Running)
-        {
-            status = GsThreadStatus.Paused;
-        }
-    }
-    
-    void resume()
-    {
-        if (status == GsThreadStatus.Paused)
-        {
-            status = GsThreadStatus.Running;
-        }
-    }
-    
-    GsDynamic bindPause(GsDynamic[] args)
-    {
-        if (status == GsThreadStatus.Running)
-        {
-            status = GsThreadStatus.Paused;
-        }
-        return GsDynamic();
-    }
-    
-    GsDynamic bindResume(GsDynamic[] args)
-    {
-        if (status == GsThreadStatus.Paused)
-        {
-            status = GsThreadStatus.Running;
-        }
-        return GsDynamic();
-    }
-    
-    GsDynamic bindRelease(GsDynamic[] args)
-    {
-        status = GsThreadStatus.Free;
-        ip = 0;
-        sp = 0;
-        cp = 0;
-        callFrame = &callFrames[0];
-        callDepth = 1;
-        payload = null;
-        yieldValue = GsDynamic();
-        heap.reset();
-        return GsDynamic();
-    }
-    
-    void finalize()
-    {
-        status = GsThreadStatus.Stopped;
-        if (payload)
-            payload.set("running", GsDynamic(0.0));
-        
-        if (this !is vm.mainThread)
-        {
-            // Remove this thread from the linked list
-            if (prev)
-                prev.next = next;
-            if (next)
-                next.prev = prev;
-            prev = null;
-            next = null;
-        }
-    }
-    
-    void start(size_t initialIp = 0, size_t initialCallDepth = 1)
-    {
-        if (status == GsThreadStatus.Free || status == GsThreadStatus.Stopped)
-        {
-            ip = initialIp;
-            sp = 0;
-            cp = 0;
-            callDepth = initialCallDepth;
-            status = GsThreadStatus.Running;
-            if (payload)
-                payload.set("running", GsDynamic(1.0));
-            yieldValue = GsDynamic();
-        }
-    }
-}
-
-class GsChannel: GsObject
-{
-    GsVirtualMachine vm;
-    GsDynamic payload;
-    GsThread producer;
-    GsThread consumer;
-    
-    this(GsVirtualMachine vm)
-    {
-        this.vm = vm;
-    }
-    
-    GsDynamic get(string key)
-    {
-        if (key == "send")
-            return GsDynamic(&bindSend);
-        else if (key == "receive")
-            return GsDynamic(&bindReceive);
-        else
-            return GsDynamic();
-    }
-    
-    void set(string key, GsDynamic value)
-    {
-        // No-op
-    }
-    
-    bool contains(string key)
-    {
-        return (key == "send" || key == "receive");
-    }
-    
-    void setPrototype(GsObject proto)
-    {
-        // No-op
-    }
-    
-    GsDynamic bindSend(GsDynamic[] args)
-    {
-        if (args.length < 2)
-            return GsDynamic();
-        if (consumer)
-        {
-            consumer.status = GsThreadStatus.Running;
-            consumer.push(args[1]);
-        }
-        else
-        {
-            payload = args[1];
-            vm.currentThread.status = GsThreadStatus.Blocked;
-            producer = vm.currentThread;
-        }
-        return GsDynamic();
-    }
-    
-    GsDynamic bindReceive(GsDynamic[] args)
-    {
-        if (producer)
-        {
-            producer.status = GsThreadStatus.Running;
-            producer = null;
-            payload = GsDynamic();
-            return payload;
-        }
-        else
-        {
-            vm.currentThread.status = GsThreadStatus.Blocked;
-            consumer = vm.currentThread;
-        }
-        return GsDynamic();
-    }
+    for (size_t i = 0; i < vm.threads.length; i++)
+        gsThreadDestroy(vm.threads.data[i]);
+    vm.threads.free();
+    vm.globals.free();
+    vm.heap.release();
+    free(vm);
 }

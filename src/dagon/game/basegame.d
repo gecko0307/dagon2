@@ -58,7 +58,7 @@ import gscript;
  * The `BaseGame` class is a subclass of `Application` that provides
  * basic game logic, including world management and scripting.
  */
-class BaseGame: Application, GsObject
+class BaseGame: Application
 {
     /// Array of worlds of the game.
     Array!World worlds;
@@ -67,25 +67,25 @@ class BaseGame: Application, GsObject
     World activeWorld;
     
     /// GScript3 virtual machine.
-    GsVirtualMachine vm;
+    //GsVirtualMachine vm;
     
     /// Virtual path to the main script.
-    string mainScriptPath = "scripts/main.gsc";
+    //string mainScriptPath = "scripts/main.gsc";
     
     /// Instruction stream for the main script.
-    GsInstruction[] mainScriptProgram;
+    //GsInstruction[] mainScriptProgram;
     
     /// Raw bytecode of the main script.
-    ubyte[] mainScriptBytecode;
+    //ubyte[] mainScriptBytecode;
     
     /// GScript properties global to the game object.
-    Dict!(GsDynamic, string) gsProperties;
+    //Dict!(GsDynamic, string) gsProperties;
     
     /// Command line arguments as an array of GsDynamic.
-    GsDynamic[] gsArgs;
+    //GsDynamic[] gsArgs;
     
     /// Arguments array for calling script event handlers.
-    GsDynamic[4] gsEventHandlerArgs;
+    //GsDynamic[4] gsEventHandlerArgs;
     
     /**
      * Initializes the `BaseGame` object.
@@ -101,6 +101,7 @@ class BaseGame: Application, GsObject
     {
         super(winWidth, winHeight, fullscreen, windowTitle, args);
         
+        /++
         // Initialize VM
         vm = New!GsVirtualMachine(this);
         vm.set("log", GsDynamic(&vmLog));
@@ -162,17 +163,21 @@ class BaseGame: Application, GsObject
         {
             logWarning("scripts/main.gsc not found");
         }
+        ++/
     }
     
     /// Destructor. Releases VM and game-owned objects.
     ~this()
     {
         worlds.free();
+        
+        /++
         if (mainScriptBytecode.length)
             Delete(mainScriptBytecode);
         Delete(gsProperties);
         if (gsArgs.length)
             Delete(gsArgs);
+        ++/
     }
     
     /// Adds a world object to the worlds array.
@@ -182,6 +187,7 @@ class BaseGame: Application, GsObject
         return world;
     }
     
+    /++
     /// Calls script event handler, if it exists.
     void triggerScriptEvent(string name, GsDynamic[] args)
     {
@@ -192,6 +198,7 @@ class BaseGame: Application, GsObject
                 vm.call(eventHandler.asString, args);
         }
     }
+    ++/
     
     /**
      * Called every frame to update game logic.
@@ -204,8 +211,8 @@ class BaseGame: Application, GsObject
         if (activeWorld)
             activeWorld.update(t);
         
-        gsEventHandlerArgs[1] = GsDynamic(t.delta);
-        triggerScriptEvent("onUpdate", gsEventHandlerArgs[0..2]);
+        //gsEventHandlerArgs[1] = GsDynamic(t.delta);
+        //triggerScriptEvent("onUpdate", gsEventHandlerArgs[0..2]);
     }
     
     /**
@@ -213,10 +220,11 @@ class BaseGame: Application, GsObject
      */
     override void onKeyDown(int key)
     {
-        gsEventHandlerArgs[1] = GsDynamic(key);
-        triggerScriptEvent("onKeyDown", gsEventHandlerArgs[0..2]);
+        //gsEventHandlerArgs[1] = GsDynamic(key);
+        //triggerScriptEvent("onKeyDown", gsEventHandlerArgs[0..2]);
     }
     
+    /++
     /// GsObject property getter.
     GsDynamic get(string key)
     {
@@ -327,4 +335,5 @@ class BaseGame: Application, GsObject
         queueMessage(recipient, message, null, 1);
         return GsDynamic();
     }
+    ++/
 }

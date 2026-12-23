@@ -97,7 +97,7 @@ enum TransformMode: int
  * This class tracks world/model matrices for rendering and supports movement,
  * rotation, scaling, and hierarchical transformation updates.
  */
-class Entity: Owner, Updateable, GsObject
+class Entity: Owner, Updateable
 {
     /// Symbolic name (mainly for script access).
     string name;
@@ -477,6 +477,8 @@ class Entity: Owner, Updateable, GsObject
         scaling += s;
     }
     
+    /++
+    
     /**
      * Returns a GScript dynamic property for the specified key.
      *
@@ -543,6 +545,8 @@ class Entity: Owner, Updateable, GsObject
     {
         // No-op
     }
+    
+    ++/
 }
 
 /**

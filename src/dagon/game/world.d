@@ -50,7 +50,7 @@ import gscript;
  * World is an independently operating portion of a game,
  * such as a game level, an intro, or a menu.
  */
-class World: EventListener, GsObject
+class World: EventListener
 {
     /// Reference to the parent base game instance.
     BaseGame baseGame;
@@ -68,7 +68,7 @@ class World: EventListener, GsObject
     protected bool assetsLoaded = false;
     
     /// GScript dynamic properties attached to this world instance.
-    Dict!(GsDynamic, string) gsProperties;
+    //Dict!(GsDynamic, string) gsProperties;
     
     /**
      * Creates a new world.
@@ -83,13 +83,13 @@ class World: EventListener, GsObject
         this.gpu = baseGame.gpu;
         this.assetManager = New!AssetManager(baseGame, this);
         
-        gsProperties = dict!(GsDynamic, string);
+        //gsProperties = dict!(GsDynamic, string);
     }
     
     /// Releases world resources and script properties.
     ~this()
     {
-        Delete(gsProperties);
+        //Delete(gsProperties);
     }
     
     /// Activates this world in the parent game.
@@ -189,6 +189,7 @@ class World: EventListener, GsObject
         //
     }
     
+    /++
     /**
      * Returns a GScript dynamic property for the specified key.
      *
@@ -256,4 +257,5 @@ class World: EventListener, GsObject
     {
         // No-op
     }
+    ++/
 }

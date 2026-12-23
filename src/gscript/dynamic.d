@@ -25,13 +25,20 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 */
+
 module gscript.dynamic;
 
-import std.traits;
-import std.conv;
-import dlib.math.vector;
+import std.math;
 
-import gscript.vm;
+import gscript.arena;
+import gscript.strutil;
+
+/**
+ * Dynamic values of GScript.
+ *
+ * This port does not use classes, a garbage collector or Phobos. Script objects are plain structs
+ * that start with a GsObject header (see vm.d), and everything is allocated in arenas.
+ */
 
 enum GsDynamicType: uint
 {
@@ -47,129 +54,129 @@ enum GsDynamicType: uint
     Vector = 9
 }
 
-alias GsNativeMethod = GsDynamic delegate(GsDynamic[]);
-alias GsNativeFunc = GsDynamic function(GsDynamic[]);
+/// The name of a type, as shown in error messages.
+string gsTypeName(uint type)
+{
+    switch (type)
+    {
+        case GsDynamicType.Null: return "Null";
+        case GsDynamicType.Number: return "Number";
+        case GsDynamicType.String: return "String";
+        case GsDynamicType.Array: return "Array";
+        case GsDynamicType.Object: return "Object";
+        case GsDynamicType.NativeMethod: return "NativeMethod";
+        case GsDynamicType.NativeFunction: return "NativeFunction";
+        case GsDynamicType.Error: return "Error";
+        case GsDynamicType.Function: return "Function";
+        case GsDynamicType.Vector: return "Vector";
+        default: return "Unknown";
+    }
+}
 
 enum GsSemanticsHint: uint
 {
     LibraryFunctionBit = 1 << 0
 }
 
+/// What kind of object is behind a GsObject pointer. The header is the first field of every object struct.
+enum GsObjectKind: uint
+{
+    Plain = 0,    // GsPlainObject: a dictionary with an optional prototype
+    Library = 1,  // GsLibrary
+    Vm = 2,       // GsVirtualMachine
+    Thread = 3,   // GsThread
+    Channel = 4   // GsChannel
+}
+
+struct GsObject
+{
+    GsObjectKind kind;
+}
+
+/// A native function. `self` is the pointer that was bound to it (a native method), or null; args[0] is the object it is called on.
+alias GsNativeFn = GsDynamic function(void* self, GsDynamic[] args);
+
+struct GsNativeBinding
+{
+    GsNativeFn fn;
+    void* self;
+}
+
 struct GsVector
 {
-    float x;
-    float y;
-    float z;
-    float w;
-    
-    Vector2f toVector2f()
-    {
-        return Vector2f(x, y);
-    }
-    
-    Vector3f toVector3f()
-    {
-        return Vector3f(x, y, z);
-    }
-    
-    Vector4f toVector4f()
-    {
-        return Vector4f(x, y, z, w);
-    }
-    
-    this(double x, double y, double z, double w)
-    {
-        this.x = x;
-        this.y = y;
-        this.z = z;
-        this.w = w;
-    }
-    
-    this(double x, double y, double z)
-    {
-        this.x = x;
-        this.y = y;
-        this.z = z;
-        this.w = 0.0f;
-    }
-    
-    this(double x, double y)
-    {
-        this.x = x;
-        this.y = y;
-        this.z = 0.0f;
-        this.w = 0.0f;
-    }
-    
-    this(Vector4f v)
-    {
-        x = v.x;
-        y = v.y;
-        z = v.z;
-        w = v.w;
-    }
-    
-    this(Vector3f v)
-    {
-        x = v.x;
-        y = v.y;
-        z = v.z;
-        w = 0.0f;
-    }
-    
-    this(Vector2f v)
-    {
-        x = v.x;
-        y = v.y;
-        z = 0.0f;
-        w = 0.0f;
-    }
-    
-    this(float s)
-    {
-        x = s;
-        y = s;
-        z = s;
-        w = s;
-    }
-    
-    this(double s)
-    {
-        x = s;
-        y = s;
-        z = s;
-        w = s;
-    }
-    
-    GsVector opBinary(string op: "+")(GsVector v)
-    {
-        return GsVector(x + v.x, y + v.y, z + v.z, w + v.w);
-    }
-    
-    GsVector opBinary(string op: "-")(GsVector v)
-    {
-        return GsVector(x - v.x, y - v.y, z - v.z, w - v.w);
-    }
-    
-    GsVector opBinary(string op: "*")(GsVector v)
-    {
-        return GsVector(x * v.x, y * v.y, z * v.z, w * v.w);
-    }
-    
-    GsVector opBinary(string op: "/")(GsVector v)
-    {
-        return GsVector(x / v.x, y / v.y, z / v.z, w / v.w);
-    }
-    
-    GsVector opUnary(string op: "-")()
-    {
-        return GsVector(-x, -y, -z, -w);
-    }
-    
-    GsVector opUnary(string op: "+")()
-    {
-        return this;
-    }
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    float w = 0.0f;
+}
+
+GsVector gsVector(double x, double y, double z, double w)
+{
+    GsVector v;
+    v.x = cast(float)x;
+    v.y = cast(float)y;
+    v.z = cast(float)z;
+    v.w = cast(float)w;
+    return v;
+}
+
+GsVector gsVectorScalar(double s)
+{
+    return gsVector(s, s, s, s);
+}
+
+GsVector gsVecAdd(GsVector a, GsVector b)
+{
+    return gsVector(a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w);
+}
+
+GsVector gsVecSub(GsVector a, GsVector b)
+{
+    return gsVector(a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w);
+}
+
+GsVector gsVecMul(GsVector a, GsVector b)
+{
+    return gsVector(a.x * b.x, a.y * b.y, a.z * b.z, a.w * b.w);
+}
+
+GsVector gsVecDiv(GsVector a, GsVector b)
+{
+    return gsVector(a.x / b.x, a.y / b.y, a.z / b.z, a.w / b.w);
+}
+
+GsVector gsVecNeg(GsVector a)
+{
+    return gsVector(-a.x, -a.y, -a.z, -a.w);
+}
+
+double gsVecDot3(GsVector a, GsVector b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+double gsVecLength3(GsVector a)
+{
+    return sqrt(gsVecDot3(a, a));
+}
+
+GsVector gsVecCross3(GsVector a, GsVector b)
+{
+    return gsVector(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x, 0.0);
+}
+
+double gsVecDistance3(GsVector a, GsVector b)
+{
+    return gsVecLength3(gsVecSub(a, b));
+}
+
+/// Normalizes all four components (a zero vector stays zero).
+GsVector gsVecNormalized4(GsVector a)
+{
+    double len = sqrt(cast(double)a.x * a.x + cast(double)a.y * a.y + cast(double)a.z * a.z + cast(double)a.w * a.w);
+    if (len == 0.0)
+        return a;
+    return gsVector(a.x / len, a.y / len, a.z / len, a.w / len);
 }
 
 struct GsDynamic
@@ -178,119 +185,188 @@ struct GsDynamic
     {
         double asNumber;
         GsVector asVector;
-        GsObject asObject;
-        GsNativeMethod asNativeMethod;
-        GsNativeFunc asNativeFunction;
+        GsObject* asObject;
+        GsNativeBinding* asNative;
         GsDynamic[] asArray;
         string asString;
     }
-    
-    GsObject owner;
+
+    void* owner;          // the thread that owns the memory of the value (null: nobody, or the main thread's region)
     GsDynamicType type;
     uint hintBits;
-    
-    this(T)(T value)
+}
+
+GsDynamic gsNull()
+{
+    GsDynamic v;
+    v.asNumber = 0.0;
+    v.owner = null;
+    v.type = GsDynamicType.Null;
+    v.hintBits = 0;
+    return v;
+}
+
+GsDynamic gsNumber(double n)
+{
+    GsDynamic v = gsNull();
+    v.asNumber = n;
+    v.type = GsDynamicType.Number;
+    return v;
+}
+
+GsDynamic gsBool(bool b)
+{
+    return gsNumber(b ? 1.0 : 0.0);
+}
+
+GsDynamic gsString(string s)
+{
+    GsDynamic v = gsNull();
+    v.asString = s;
+    v.type = GsDynamicType.String;
+    return v;
+}
+
+GsDynamic gsArray(GsDynamic[] a)
+{
+    GsDynamic v = gsNull();
+    v.asArray = a;
+    v.type = GsDynamicType.Array;
+    return v;
+}
+
+GsDynamic gsObject(GsObject* o)
+{
+    GsDynamic v = gsNull();
+    v.asObject = o;
+    v.type = GsDynamicType.Object;
+    return v;
+}
+
+GsDynamic gsVectorValue(GsVector vec)
+{
+    GsDynamic v = gsNull();
+    v.asVector = vec;
+    v.type = GsDynamicType.Vector;
+    return v;
+}
+
+/// A native method: a function bound to a pointer.
+GsDynamic gsNativeMethod(GsNativeBinding* b)
+{
+    GsDynamic v = gsNull();
+    v.asNative = b;
+    v.type = GsDynamicType.NativeMethod;
+    return v;
+}
+
+/// A native function: no bound pointer.
+GsDynamic gsNativeFunction(GsNativeBinding* b)
+{
+    GsDynamic v = gsNull();
+    v.asNative = b;
+    v.type = GsDynamicType.NativeFunction;
+    return v;
+}
+
+GsNativeBinding* gsBind(Arena* arena, GsNativeFn fn, void* self)
+{
+    GsNativeBinding* b = cast(GsNativeBinding*)arena.allocate(GsNativeBinding.sizeof, 8);
+    b.fn = fn;
+    b.self = self;
+    return b;
+}
+
+bool gsNativeEqual(GsNativeBinding* a, GsNativeBinding* b)
+{
+    if (a is b)
+        return true;
+    if (a is null || b is null)
+        return false;
+    return a.fn is b.fn && a.self is b.self;
+}
+
+// Text
+
+/// Appends the text of a value. The same output as D's writeln gave for the original implementation.
+void gsAppendValue(StrBuf* b, GsDynamic v)
+{
+    switch (v.type)
     {
-        static if (isBoolean!T)
-        {
-            asNumber = value;
-            type = GsDynamicType.Number;
-        }
-        else static if (isNumeric!T)
-        {
-            asNumber = value;
-            type = GsDynamicType.Number;
-        }
-        else static if (is(T == GsVector))
-        {
-            asVector = value;
-            type = GsDynamicType.Vector;
-        }
-        else static if (is(T : GsObject))
-        {
-            asObject = value;
-            type = GsDynamicType.Object;
-        }
-        else static if (is(T == GsDynamic[]))
-        {
-            asArray = value;
-            type = GsDynamicType.Array;
-        }
-        else static if (is(T == string))
-        {
-            asString = value;
-            type = GsDynamicType.String;
-        }
-        else static if (isDelegate!T)
-        {
-            asNativeMethod = value;
-            type = GsDynamicType.NativeMethod;
-        }
-        else static if (isFunctionPointer!T)
-        {
-            asNativeFunction = value;
-            type = GsDynamicType.NativeFunction;
-        }
-        else static assert("Unsupported type for GsDynamic: " ~ T.stringof);
-        
-        owner = null;
-    }
-    
-    string toString()
-    {
-        switch(type)
-        {
-            case GsDynamicType.Null:
-                return "null";
-            case GsDynamicType.Number:
-                return asNumber.to!string;
-            case GsDynamicType.Vector:
-                return asVector.to!string;
-            case GsDynamicType.String:
-                return asString;
-            case GsDynamicType.Array:
-                return printArray(asArray, asArray);
-            case GsDynamicType.Object:
-                return asObject.to!string;
-            case GsDynamicType.NativeMethod:
-                return "delegate";
-            case GsDynamicType.NativeFunction:
-                return "function";
-            case GsDynamicType.Function:
-                return "function";
-            case GsDynamicType.Error:
-                return asString;
-            default:
-                return "null";
-        }
+        case GsDynamicType.Null:
+            b.put("null");
+            break;
+        case GsDynamicType.Number:
+            b.putDouble(v.asNumber, 6);
+            break;
+        case GsDynamicType.Vector:
+            b.put("GsVector(");
+            b.putDouble(v.asVector.x, 6);
+            b.put(", ");
+            b.putDouble(v.asVector.y, 6);
+            b.put(", ");
+            b.putDouble(v.asVector.z, 6);
+            b.put(", ");
+            b.putDouble(v.asVector.w, 6);
+            b.put(")");
+            break;
+        case GsDynamicType.String:
+            b.put(v.asString);
+            break;
+        case GsDynamicType.Error:
+            b.put(v.asString);
+            break;
+        case GsDynamicType.Array:
+            gsAppendArray(b, v.asArray, v.asArray, 0);
+            break;
+        case GsDynamicType.Object:
+            b.put("object");
+            break;
+        case GsDynamicType.NativeMethod:
+            b.put("delegate");
+            break;
+        case GsDynamicType.NativeFunction:
+            b.put("function");
+            break;
+        case GsDynamicType.Function:
+            b.put("function");
+            break;
+        default:
+            b.put("null");
+            break;
     }
 }
 
-string printArray(GsDynamic[] rootArray, GsDynamic[] array)
+void gsAppendArray(StrBuf* b, GsDynamic[] rootArray, GsDynamic[] array, int depth)
 {
-    string output = "[";
-    foreach(i, e; array)
+    b.putc('[');
+    for (size_t i = 0; i < array.length; i++)
     {
+        GsDynamic e = array[i];
         if (e.type == GsDynamicType.Array)
         {
-            if (e.asArray.ptr is rootArray.ptr && e.asArray.length == rootArray.length)
-            {
-                output ~= "[recursion]";
-            }
+            if ((e.asArray.ptr is rootArray.ptr && e.asArray.length == rootArray.length) || depth > 32)
+                b.put("[recursion]");
             else
-            {
-                output ~= printArray(rootArray, e.asArray);
-            }
+                gsAppendArray(b, rootArray, e.asArray, depth + 1);
         }
         else
-        {
-            output ~= e.toString();
-        }
-        
-        if (i < array.length - 1)
-            output ~= ", ";
+            gsAppendValue(b, e);
+
+        if (i + 1 < array.length)
+            b.put(", ");
     }
-    output ~= "]";
-    
-    return output;
+    b.putc(']');
+}
+
+/// The text of a value, stored in the arena.
+string gsToString(Arena* arena, GsDynamic v)
+{
+    if (v.type == GsDynamicType.String || v.type == GsDynamicType.Error)
+        return v.asString;
+    StrBuf b;
+    gsAppendValue(&b, v);
+    string result = arena.store(b.str());
+    b.free();
+    return result;
 }

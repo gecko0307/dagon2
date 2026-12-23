@@ -25,148 +25,160 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 */
+
 module gscript.stdlib.builtins;
 
 import gscript.arena;
 import gscript.dynamic;
 import gscript.vm;
 
-class GsGlobalBuiltins: GsArenaObject
+/// The `builtins` object: functions that work on arrays.
+GsPlainObject* gsCreateBuiltins(Arena* arena)
 {
-    this(GsArena arena)
+    GsPlainObject* o = gsNewPlainObject(arena);
+    gsSetNative(o, "remove", &builtinRemove, arena);
+    gsSetNative(o, "removeFront", &builtinRemoveFront, arena);
+    gsSetNative(o, "removeBack", &builtinRemoveBack, arena);
+    gsSetNative(o, "insert", &builtinInsert, arena);
+    gsSetNative(o, "slice", &builtinSlice, arena);
+    return o;
+}
+
+/// Converts a number to an index. False if it is negative or not a number.
+private bool toIndex(double d, size_t* index)
+{
+    if (!(d >= 0.0))
+        return false;
+    if (d > 4294967295.0)
+        d = 4294967295.0;
+    *index = cast(size_t)d;
+    return true;
+}
+
+private GsDynamic arrayResult(GsDynamic[] arr, GsDynamic source)
+{
+    GsDynamic result = gsArray(arr);
+    result.owner = source.owner;
+    return result;
+}
+
+private GsDynamic builtinRemove(void* self, GsDynamic[] args)
+{
+    Arena* arena = cast(Arena*)self;
+    if (args.length < 3)
+        return gsNull();
+
+    if (args[1].type != GsDynamicType.Array)
+        return gsNull();
+
+    GsDynamic[] arr = args[1].asArray;
+    size_t removeIndex;
+    if (arr.length == 0 || !toIndex(args[2].asNumber, &removeIndex) || removeIndex >= arr.length)
+        return args[1];
+
+    GsDynamic[] newArr = arena.createArray!GsDynamic(arr.length - 1);
+    for (size_t i = 0; i < arr.length; i++)
     {
-        super(arena);
-        set("remove", GsDynamic(&mRemove));
-        set("removeFront", GsDynamic(&mRemoveFront));
-        set("removeBack", GsDynamic(&mRemoveBack));
-        set("insert", GsDynamic(&mInsert));
-        set("slice", GsDynamic(&mSlice));
-    }
-    
-    GsDynamic mRemove(GsDynamic[] args)
-    {
-        if (args.length < 3)
-            return GsDynamic();
-        
-        if (args[1].type != GsDynamicType.Array)
-            return GsDynamic();
-        
-        auto arr = args[1].asArray;
-        if (arr.length == 0)
-            return GsDynamic(arr);
-        
-        auto removeIndex = cast(size_t)args[2].asNumber;
-        auto newArr = arena.create!(GsDynamic[])(arr.length - 1);
-        for (size_t i = 0; i < arr.length; i++)
-        {
-            if (i < removeIndex)
-                newArr[i] = arr[i];
-            else if (i > removeIndex)
-                newArr[i - 1] = arr[i];
-        }
-        GsDynamic result = GsDynamic(newArr);
-        result.owner = args[1].owner;
-        return result;
-    }
-    
-    GsDynamic mRemoveFront(GsDynamic[] args)
-    {
-        if (args.length < 2)
-            return GsDynamic();
-        
-        if (args[1].type != GsDynamicType.Array)
-            return GsDynamic();
-        
-        auto arr = args[1].asArray;
-        if (arr.length == 0)
-            return GsDynamic(arr);
-        
-        auto newArr = arena.create!(GsDynamic[])(arr.length - 1);
-        for (size_t i = 1; i < arr.length; i++)
-        {
-            newArr[i - 1] = arr[i];
-        }
-        GsDynamic result = GsDynamic(newArr);
-        result.owner = args[1].owner;
-        return result;
-    }
-    
-    GsDynamic mRemoveBack(GsDynamic[] args)
-    {
-        if (args.length < 2)
-            return GsDynamic();
-        
-        if (args[1].type != GsDynamicType.Array)
-            return GsDynamic();
-        
-        auto arr = args[1].asArray;
-        if (arr.length == 0)
-            return GsDynamic(arr);
-        
-        auto newArr = arena.create!(GsDynamic[])(arr.length - 1);
-        for (size_t i = 0; i < newArr.length; i++)
-        {
+        if (i < removeIndex)
             newArr[i] = arr[i];
-        }
-        GsDynamic result = GsDynamic(newArr);
-        result.owner = args[1].owner;
-        return result;
+        else if (i > removeIndex)
+            newArr[i - 1] = arr[i];
     }
-    
-    GsDynamic mInsert(GsDynamic[] args)
+    return arrayResult(newArr, args[1]);
+}
+
+private GsDynamic builtinRemoveFront(void* self, GsDynamic[] args)
+{
+    Arena* arena = cast(Arena*)self;
+    if (args.length < 2)
+        return gsNull();
+
+    if (args[1].type != GsDynamicType.Array)
+        return gsNull();
+
+    GsDynamic[] arr = args[1].asArray;
+    if (arr.length == 0)
+        return args[1];
+
+    GsDynamic[] newArr = arena.createArray!GsDynamic(arr.length - 1);
+    for (size_t i = 1; i < arr.length; i++)
+        newArr[i - 1] = arr[i];
+    return arrayResult(newArr, args[1]);
+}
+
+private GsDynamic builtinRemoveBack(void* self, GsDynamic[] args)
+{
+    Arena* arena = cast(Arena*)self;
+    if (args.length < 2)
+        return gsNull();
+
+    if (args[1].type != GsDynamicType.Array)
+        return gsNull();
+
+    GsDynamic[] arr = args[1].asArray;
+    if (arr.length == 0)
+        return args[1];
+
+    GsDynamic[] newArr = arena.createArray!GsDynamic(arr.length - 1);
+    for (size_t i = 0; i < newArr.length; i++)
+        newArr[i] = arr[i];
+    return arrayResult(newArr, args[1]);
+}
+
+private GsDynamic builtinInsert(void* self, GsDynamic[] args)
+{
+    Arena* arena = cast(Arena*)self;
+    if (args.length < 4)
+        return gsNull();
+
+    if (args[1].type != GsDynamicType.Array)
+        return gsNull();
+
+    GsDynamic[] arr = args[1].asArray;
+    size_t insertIndex;
+    if (!toIndex(args[2].asNumber, &insertIndex))
+        return args[1];
+    if (insertIndex > arr.length)
+        insertIndex = arr.length;
+
+    GsDynamic value = args[3];
+
+    GsDynamic[] newArr = arena.createArray!GsDynamic(arr.length + 1);
+    for (size_t i = 0; i < newArr.length; i++)
     {
-        if (args.length < 4)
-            return GsDynamic();
-        
-        if (args[1].type != GsDynamicType.Array)
-            return GsDynamic();
-        
-        auto arr = args[1].asArray;
-        auto insertIndex = cast(size_t)args[2].asNumber;
-        if (insertIndex < 0)
-            return args[1];
-        
-        auto value = args[3];
-        
-        auto newArr = arena.create!(GsDynamic[])(arr.length + 1);
-        for (size_t i = 0; i < newArr.length; i++)
-        {
-            if (i < insertIndex)
-                newArr[i] = arr[i];
-            else if (i == insertIndex)
-                newArr[i] = value;
-            else
-                newArr[i] = arr[i - 1];
-        }
-        GsDynamic result = GsDynamic(newArr);
-        result.owner = args[1].owner;
-        return result;
-    }
-    
-    GsDynamic mSlice(GsDynamic[] args)
-    {
-        if (args.length < 4)
-            return GsDynamic();
-        
-        if (args[1].type != GsDynamicType.Array)
-            return GsDynamic();
-        
-        auto arr = args[1].asArray;
-        
-        auto sliceStartIndex = cast(size_t)args[2].asNumber;
-        if (sliceStartIndex < 0 || sliceStartIndex >= arr.length)
-            return args[1];
-        
-        auto sliceEndIndex = cast(size_t)args[3].asNumber;
-        if (sliceEndIndex < sliceStartIndex || sliceEndIndex > arr.length)
-            return args[1];
-        
-        GsDynamic result;
-        if (sliceEndIndex == sliceStartIndex)
-            result = GsDynamic([]);
+        if (i < insertIndex)
+            newArr[i] = arr[i];
+        else if (i == insertIndex)
+            newArr[i] = value;
         else
-            result = GsDynamic(arr[sliceStartIndex..sliceEndIndex]);
-        result.owner = args[1].owner;
-        return result;
+            newArr[i] = arr[i - 1];
     }
+    return arrayResult(newArr, args[1]);
+}
+
+private GsDynamic builtinSlice(void* self, GsDynamic[] args)
+{
+    if (args.length < 4)
+        return gsNull();
+
+    if (args[1].type != GsDynamicType.Array)
+        return gsNull();
+
+    GsDynamic[] arr = args[1].asArray;
+
+    size_t sliceStartIndex;
+    if (!toIndex(args[2].asNumber, &sliceStartIndex) || sliceStartIndex >= arr.length)
+        return args[1];
+
+    size_t sliceEndIndex;
+    if (!toIndex(args[3].asNumber, &sliceEndIndex) || sliceEndIndex < sliceStartIndex || sliceEndIndex > arr.length)
+        return args[1];
+
+    GsDynamic result;
+    if (sliceEndIndex == sliceStartIndex)
+        result = gsArray(null);
+    else
+        result = gsArray(arr[sliceStartIndex .. sliceEndIndex]);
+    result.owner = args[1].owner;
+    return result;
 }

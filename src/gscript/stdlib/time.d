@@ -25,66 +25,60 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 */
-module gscript.stdlib.time;
 
-import std.datetime: Clock, DateTime, SysTime, unixTimeToStdTime;
-import std.datetime.timezone: UTC;
+module gscript.stdlib.time;
 
 import gscript.arena;
 import gscript.dynamic;
 import gscript.vm;
+import gscript.sysutil;
 
-class GsGlobalTime: GsArenaObject
+/// The `time` object. Cronus keeps UTC time only, so the `local` flag of datetime() has no effect.
+GsPlainObject* gsCreateTime(Arena* arena)
 {
-    this(GsArena arena)
-    {
-        super(arena);
-        set("now", GsDynamic(&mNow));
-        set("datetime", GsDynamic(&mDatetime));
-    }
-    
-    GsDynamic mNow(GsDynamic[] args)
-    {
-        auto st = Clock.currTime;
-        double ts = cast(double)st.toUnixTime();
-        return GsDynamic(ts);
-    }
-    
-    GsDynamic mDatetime(GsDynamic[] args)
-    {
-        if (args.length < 2)
-            return GsDynamic(0);
+    GsPlainObject* o = gsNewPlainObject(arena);
+    gsSetNative(o, "now", &timeNow, arena);
+    gsSetNative(o, "datetime", &timeDatetime, arena);
+    return o;
+}
 
-        double ts = args[1].asNumber;
-        
-        bool local = true;
-        if (args.length >= 3)
-            local = cast(bool)args[2].asNumber;
+private GsDynamic timeNow(void* self, GsDynamic[] args)
+{
+    return gsNumber(cast(double)gsNowUnix());
+}
 
-        long secs = cast(long)ts;
-        double frac = ts - secs;
-        
-        SysTime st;
-        SysTime dt;
+private GsDynamic timeDatetime(void* self, GsDynamic[] args)
+{
+    Arena* arena = cast(Arena*)self;
+    if (args.length < 2)
+        return gsNumber(0);
 
-        if (local)
-        {
-            st = SysTime(unixTimeToStdTime(secs));
-            dt = st.toLocalTime();
-        }
-        else
-        {
-            st = SysTime(unixTimeToStdTime(secs), UTC());
-            dt = st.toUTC();
-        }
-        
-        auto obj = arena.create!GsArenaObject(arena);
-        obj.set("year",   GsDynamic(dt.year));
-        obj.set("month",  GsDynamic(dt.month));
-        obj.set("day",    GsDynamic(dt.day));
-        obj.set("hour",   GsDynamic(dt.hour));
-        obj.set("minute", GsDynamic(dt.minute));
-        obj.set("second", GsDynamic(dt.second + frac));
-        return GsDynamic(obj);
+    double ts = args[1].asNumber;
+    long secs = cast(long)ts;
+    double frac = ts - secs;
+    if (frac < 0.0)
+    {
+        secs -= 1;
+        frac += 1.0;
     }
+
+    long days = secs / 86400;
+    long rem = secs % 86400;
+    if (rem < 0)
+    {
+        rem += 86400;
+        days -= 1;
+    }
+
+    long year, month, day;
+    gsCivilFromDays(days, &year, &month, &day);
+
+    GsPlainObject* obj = gsNewPlainObject(arena);
+    obj.storage.set("year", gsNumber(cast(double)year));
+    obj.storage.set("month", gsNumber(cast(double)month));
+    obj.storage.set("day", gsNumber(cast(double)day));
+    obj.storage.set("hour", gsNumber(cast(double)(rem / 3600)));
+    obj.storage.set("minute", gsNumber(cast(double)((rem % 3600) / 60)));
+    obj.storage.set("second", gsNumber(cast(double)(rem % 60) + frac));
+    return gsObject(&obj.base);
 }

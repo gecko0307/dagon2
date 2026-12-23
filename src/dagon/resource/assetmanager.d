@@ -59,7 +59,7 @@ struct LoadingStatus
 /**
  * Manages asset loading.
  */
-class AssetManager: Owner, GsObject
+class AssetManager: Owner
 {
     ///
     Application application;
@@ -81,7 +81,7 @@ class AssetManager: Owner, GsObject
     protected shared uint loadingStatusActiveIndex = 0;
     
     /// GScript dynamic properties attached to this world instance.
-    Dict!(GsDynamic, string) gsProperties;
+    //Dict!(GsDynamic, string) gsProperties;
     
     ///
     this(Application application, Owner owner)
@@ -121,14 +121,14 @@ class AssetManager: Owner, GsObject
         _loadingStatus[1].progress = 0.0f;
         _loadingStatus[1].ready = false;
         
-        gsProperties = dict!(GsDynamic, string);
+        //gsProperties = dict!(GsDynamic, string);
     }
     
     /// Releases world resources and script properties.
     ~this()
     {
         Delete(loadingThread);
-        Delete(gsProperties);
+        //Delete(gsProperties);
     }
     
     /// Returns a registered asset by ID, or null if it doesn't exist.
@@ -325,6 +325,7 @@ class AssetManager: Owner, GsObject
         return asset;
     }
     
+    /++
     /**
      * Returns a GScript dynamic property for the specified key.
      *
@@ -383,4 +384,5 @@ class AssetManager: Owner, GsObject
     {
         // No-op
     }
+    ++/
 }
