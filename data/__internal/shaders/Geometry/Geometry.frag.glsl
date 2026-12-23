@@ -26,24 +26,6 @@ vec3 toLinear(vec3 v)
     return pow(v, vec3(2.2));
 }
 
-/*
- * Geometric specular anti-aliasing.
- * Widens the GGX lobe according to the screen-space variance of the normal.
- * Based on the paper "Improved Geometric Specular Antialiasing"
- * (Y. Tokuyoshi, A. S. Kaplanyan, 2019), in the form used by Filament.
- * Input and output roughness are perceptual (GGX alpha = roughness^2).
- */
-float filterRoughness(in vec3 N, in float roughness, in float screenSpaceVariance, in float threshold)
-{
-    vec3 du = dFdx(N);
-    vec3 dv = dFdy(N);
-    float variance = screenSpaceVariance * (dot(du, du) + dot(dv, dv));
-    float kernel = min(2.0 * variance, threshold);
-    float alpha = roughness * roughness;
-    float alpha2 = clamp(alpha * alpha + kernel, 0.0, 1.0);
-    return sqrt(sqrt(alpha2));
-}
-
 layout(location = 0) in vec3 eyePosition;
 layout(location = 1) in vec2 texCoords;
 layout(location = 2) in vec3 eyeNormal;
@@ -103,7 +85,6 @@ layout(std140, set = 3, binding = 0) uniform UniformBuffer
     vec4 materialOptions;
     uvec4 flags;
     vec4 resolution;
-    vec4 specularAA; // [screenSpaceVariance, threshold, unused, unused]
 } ubo;
 
 // Parameter access macros
@@ -177,7 +158,6 @@ void main()
         roughnessMetallic = texture(roughnessMetallicTexture, uv);
     float roughness = max(roughnessMetallic.g, 0.001);
     float metallic = roughnessMetallic.b;
-    roughness = filterRoughness(N, roughness, ubo.specularAA.x, ubo.specularAA.y);
     
     vec3 emission = ubo.emission.rgb;
     if (hasSkyboxTexture)

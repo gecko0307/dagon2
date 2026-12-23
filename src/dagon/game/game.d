@@ -151,12 +151,6 @@ class Game: BaseGame
             renderer.applyProfile(cast(DeferredRendererProfile)profile);
         }
         
-        if ("specularAntialiasing" in rendererConfig.props)
-        {
-            bool specularAntialiasing = cast(bool)(rendererConfig.props["specularAntialiasing"].toUInt);
-            renderer.specularAntialiasing = specularAntialiasing;
-        }
-        
         if ("ssao.enabled" in rendererConfig.props)
             renderer.ssaoPass.active = cast(bool)(rendererConfig.props["ssao.enabled"].toUInt);
         if ("ssao.samplesMin" in rendererConfig.props)

@@ -43,26 +43,6 @@ vec3 toLinear(vec3 v)
 #define TEXFLAG_HAS_EMISSION_TEXTURE 1 << 4
 
 #define FPARAM_F0 0
-#define FPARAM_SPECULAR_AA_VARIANCE 1
-#define FPARAM_SPECULAR_AA_THRESHOLD 2
-
-/*
- * Geometric specular anti-aliasing.
- * Widens the GGX lobe according to the screen-space variance of the normal.
- * Based on the paper "Improved Geometric Specular Antialiasing"
- * (Y. Tokuyoshi, A. S. Kaplanyan, 2019), in the form used by Filament.
- * Input and output roughness are perceptual (GGX alpha = roughness^2).
- */
-float filterRoughness(in vec3 N, in float roughness, in float screenSpaceVariance, in float threshold)
-{
-    vec3 du = dFdx(N);
-    vec3 dv = dFdy(N);
-    float variance = screenSpaceVariance * (dot(du, du) + dot(dv, dv));
-    float kernel = min(2.0 * variance, threshold);
-    float alpha = roughness * roughness;
-    float alpha2 = clamp(alpha * alpha + kernel, 0.0, 1.0);
-    return sqrt(sqrt(alpha2));
-}
 
 layout(set = 2, binding = 0) uniform sampler2D baseColorTexture;
 layout(set = 2, binding = 1) uniform sampler2D normalTexture;
@@ -169,9 +149,6 @@ void main()
         roughnessMetallic = texture(roughnessMetallicTexture, uv);
     float roughness = roughnessMetallic.g;
     float metallic = roughnessMetallic.b;
-    roughness = filterRoughness(N, roughness,
-        ubo.fparams[FPARAM_SPECULAR_AA_VARIANCE],
-        ubo.fparams[FPARAM_SPECULAR_AA_THRESHOLD]);
     
     const float emissionAlpha = 1.0;
     vec3 emission = ubo.emission.rgb;
