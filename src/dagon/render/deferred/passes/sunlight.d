@@ -258,10 +258,10 @@ class SunLightPass: RenderPass
         debug SDL_PushGPUDebugGroup(renderer.commandBuffer, "SUN LIGHT");
         beginPass();
         
-        state.depthBuffer = InputBuffer(gbuffer.depthBuffer, gbuffer.depthSamplerNearest);
+        state.depthBuffer = InputBuffer(gbuffer.depthBuffer, gbuffer.depthSamplerLinear);
         state.colorBuffer = InputBuffer(gbuffer.colorBuffer, gbuffer.colorSamplerNearest);
         state.normalBuffer = InputBuffer(gbuffer.normalBuffer, gbuffer.colorSamplerNearest);
-        state.roughnessMetallicBuffer = InputBuffer(gbuffer.roughnessMetallicBuffer, gbuffer.colorSamplerNearest);
+        state.roughnessMetallicBuffer = InputBuffer(gbuffer.roughnessMetallicBuffer, gbuffer.colorSamplerLinear);
         //state.emissionBuffer = InputBuffer(gbuffer.emissionBuffer, gbuffer.colorSampler);
         //state.velocityBuffer = InputBuffer(gbuffer.velocityBuffer, gbuffer.colorSampler);
         //state.radianceBuffer = InputBuffer(null, null);

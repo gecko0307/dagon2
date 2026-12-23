@@ -81,10 +81,13 @@ class GBuffer: Owner
     SDL_GPUTexture* currentReflectionBuffer;
     SDL_GPUTexture* diffuseBuffer;
     
-    SDL_GPUSampler* depthSampler;
-    SDL_GPUSampler* colorSampler;
+    SDL_GPUSampler* depthSamplerLinear;
+    SDL_GPUSampler* colorSamplerLinear;
     SDL_GPUSampler* depthSamplerNearest;
     SDL_GPUSampler* colorSamplerNearest;
+    
+    alias depthSampler = depthSamplerLinear;
+    alias colorSampler = colorSamplerLinear;
     
     GBufferConfig config;
     
