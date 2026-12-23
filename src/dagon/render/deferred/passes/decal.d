@@ -94,6 +94,15 @@ class DecalShader: Shader
     DecalShaderFragmentUniformBuffer fsUBO;
     
    public:
+    /// Enables geometric specular anti-aliasing.
+    bool specularAntialiasing = false;
+    
+    /// Strength of the filter: a multiplier for the screen-space normal variance.
+    float specularAAVariance = 0.15f;
+    
+    /// Upper limit of the roughness increase (in squared GGX alpha).
+    float specularAAThreshold = 0.2f;
+    
     this(GPU gpu, Owner owner)
     {
         super(gpu, owner);
@@ -166,6 +175,10 @@ class DecalShader: Shader
         
         fsUBO.fparams[0] = pow((material.ior - 1.0f) / (material.ior + 1.0f), 2.0f) * (material.iorLevel * 2.0f);
         
+        // Specular anti-aliasing. Zero variance disables the filter
+        fsUBO.fparams[1] = specularAntialiasing? specularAAVariance : 0.0f;
+        fsUBO.fparams[2] = specularAAThreshold;
+        
         fsUBO.resolution.x = pass.view.width;
         fsUBO.resolution.y = pass.view.height;
         
@@ -225,11 +238,12 @@ class DecalPass: RenderPass
    protected:
     GPU gpu;
     GBuffer gbuffer;
-    DecalShader decalShader;
     SDL_GPUColorTargetDescription[4] colorTargetsDescription;
     SDL_GPUColorTargetInfo[4] colorTargets;
     
    public:
+    DecalShader decalShader;
+    
     this(Renderer renderer, GBuffer gbuffer)
     {
         super(renderer);

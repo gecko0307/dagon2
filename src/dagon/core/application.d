@@ -85,13 +85,13 @@ public import dagon.core.cursor;
 public import dagon.resource.cache;
 
 //import dagon.graphics.font;
+import dagon.core.wintab;
 
 version(Windows)
 {
     pragma(lib, "user32");
     
     import core.sys.windows.windows;
-    import dagon.core.wintab;
     
     enum CP_UTF8 = 65001;
     

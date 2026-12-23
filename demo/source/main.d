@@ -52,9 +52,10 @@ class TestWorld: World
     {
         scene = New!Scene(gpu, this);
         scene.sun.pitch(-45.0f);
-        scene.sun.energy = 0.0f; //10.0f
+        scene.sun.energy = 10.0f;
         scene.ambientEnergy = 0.5f;
         
+        /*
         auto light = scene.addLight(LightType.AreaSphere);
         light.position = Vector3f(0.0f, 4.0f, 2.0f);
         light.pitch(-45.0f);
@@ -65,6 +66,7 @@ class TestWorld: World
         light.energy = 30.0f;
         light.shadowEnabled = true;
         //light.shadowMap.resize(512); // Quality/performance tradeoff
+        */
         
         auto camera = scene.addCamera();
         auto freeview = New!FreeviewController(eventManager, camera);
@@ -77,6 +79,7 @@ class TestWorld: World
         
         auto matSuzanne = New!Material(this);
         matSuzanne.baseColor = Color4f(1.0f, 0.2f, 0.2f, 1.0f);
+        matSuzanne.roughness = 0.01f;
 
         auto eSuzanne = scene.addEntity();
         eSuzanne.drawable = aSuzanne.mesh;

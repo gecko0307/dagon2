@@ -67,6 +67,7 @@ struct GeometryShaderFragmentUniformBuffer
     Vector4f materialOptions;
     uint[4] flags;
     Vector4f resolution;
+    Vector4f specularAA;
 }
 
 class GeometryShader: Shader
@@ -76,6 +77,15 @@ class GeometryShader: Shader
     GeometryShaderFragmentUniformBuffer fsUBO;
     
    public:
+    /// Enables geometric specular anti-aliasing.
+    bool specularAntialiasing = false;
+    
+    /// Strength of the filter: a multiplier for the screen-space normal variance.
+    float specularAAVariance = 0.15f;
+    
+    /// Upper limit of the roughness increase (in squared GGX alpha).
+    float specularAAThreshold = 0.2f;
+    
     this(GPU gpu, Owner owner)
     {
         super(gpu, owner);
@@ -106,6 +116,7 @@ class GeometryShader: Shader
         fsUBO.materialOptions = Vector4f(1.0f, 0.5f, 1.0f, 0.0f);
         
         fsUBO.resolution = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
+        fsUBO.specularAA = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
     }
     
     override void bindParameters(GraphicsState* state)
@@ -143,6 +154,10 @@ class GeometryShader: Shader
         // Set render resolution
         fsUBO.resolution.x = pass.view.width;
         fsUBO.resolution.y = pass.view.height;
+        
+        // Specular anti-aliasing. Zero variance disables the filter
+        fsUBO.specularAA.x = specularAntialiasing? specularAAVariance : 0.0f;
+        fsUBO.specularAA.y = specularAAThreshold;
         
         // Clear all bit flags
         fsUBO.flags[GeomFlags.Texture] = 0;
@@ -235,9 +250,10 @@ class GeometryPass: RenderPass
    protected:
     GPU gpu;
     GBuffer gbuffer;
-    GeometryShader geometryShader;
     
    public:
+    GeometryShader geometryShader;
+    
     this(Renderer renderer, GBuffer gbuffer)
     {
         super(renderer);

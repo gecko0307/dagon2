@@ -196,6 +196,8 @@ class DeferredRenderer: Renderer
             // TODO: other SSLR options
             
             sharpeningPass.sharpeningShader.strength = 0.5f;
+            
+            specularAntialiasing = true;
         }
         else if (profile == DeferredRendererProfile.LowQuality)
         {
@@ -229,9 +231,24 @@ class DeferredRenderer: Renderer
             gbuffer.halfResolutionReflection = true;
             
             // TODO: other SSLR options
+            
+            specularAntialiasing = false;
         }
         
         invalidateBuffers();
+    }
+    
+    /// Turns geometric specular anti-aliasing on or off in all passes that write roughness.
+    void specularAntialiasing(bool mode) @property
+    {
+        geometryPass.geometryShader.specularAntialiasing = mode;
+        decalPass.decalShader.specularAntialiasing = mode;
+    }
+    
+    /// ditto
+    bool specularAntialiasing() @property
+    {
+        return geometryPass.geometryShader.specularAntialiasing;
     }
     
     void clearColor(Color4f color) @property
