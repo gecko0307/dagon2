@@ -79,7 +79,7 @@ class TestWorld: World
         
         auto matSuzanne = New!Material(this);
         matSuzanne.baseColor = Color4f(1.0f, 0.2f, 0.2f, 1.0f);
-        matSuzanne.roughness = 0.3f;
+        matSuzanne.roughness = 0.5f;
 
         auto eSuzanne = scene.addEntity();
         eSuzanne.drawable = aSuzanne.mesh;
