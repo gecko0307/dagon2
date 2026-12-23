@@ -32,6 +32,8 @@ import std.math;
 import core.stdc.stdlib;
 import core.stdc.string;
 
+import dagon.core.logger;
+
 import gscript.arena;
 import gscript.vec;
 import gscript.dict;
@@ -641,42 +643,21 @@ struct GsVirtualMachine
     // VM control methods:
 
     /// Reports an error, stops the current thread (or everything, if it is the main one).
-    void fatality(const(char)[] m1, const(char)[] m2 = null, const(char)[] m3 = null, const(char)[] m4 = null, const(char)[] m5 = null)
+    void fatality(A...)(A args)
     {
-        gsWriteLine("Thread fatality");
-        if (currentThread !is null)
+        logError("Thread fatality");
+        size_t count = currentThread.cp + 1;
+        size_t from = 0;
+        for (size_t i = from; i < count; i++)
         {
-            size_t count = currentThread.cp + 1;
-            size_t from = 0;
-            if (count > 24)
-            {
-                from = count - 24;
-                gsWrite("  (");
-                StrBuf nb;
-                nb.putUlong(from);
-                gsWrite(nb.str());
-                nb.free();
-                gsWrite(" outer calls not shown)\n");
-            }
-            for (size_t i = from; i < count; i++)
-            {
-                GsCallFrame* f = currentThread.frames[i];
-                gsWrite("  in \"");
-                if (f !is null)
-                    gsWrite(f.name);
-                gsWrite("\":\n");
-            }
+            GsCallFrame* f = currentThread.frames[i];
+            logError("  in \"", f.name, "\":");
         }
-        gsWrite(m1);
-        gsWrite(m2);
-        gsWrite(m3);
-        gsWrite(m4);
-        gsWrite(m5);
-        gsWriteChar('\n');
-
+        logError(args);
+        
         GsDynamic errorValue = gsString("fatality");
         errorValue.type = GsDynamicType.Error;
-
+        
         if (currentThread !is null)
         {
             currentThread.yieldValue = errorValue;

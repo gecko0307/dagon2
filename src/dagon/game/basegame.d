@@ -51,6 +51,18 @@ import dagon.core.logger;
 import dagon.game.world;
 import gscript;
 
+struct GScript
+{
+    Arena codeArena;
+    GsInstruction[] instructions;
+    bool ready;
+    
+    void free()
+    {
+        codeArena.release();
+    }
+}
+
 /**
  * Basic game class for Dagon applications.
  *
@@ -66,26 +78,41 @@ class BaseGame: Application
     /// Currently active World.
     World activeWorld;
     
+    /// Persistent global arena for storing script data.
+    Arena globalScriptArena;
+    
+    /// Arena for temporary script data.
+    Arena tempScriptArena;
+    
     /// GScript3 virtual machine.
-    //GsVirtualMachine vm;
+    GsVirtualMachine* vm;
     
     /// Virtual path to the main script.
-    //string mainScriptPath = "scripts/main.gsc";
+    string mainScriptPath = "scripts/main.gs";
     
-    /// Instruction stream for the main script.
-    //GsInstruction[] mainScriptProgram;
+    /// Main script.
+    GScript mainScript;
     
-    /// Raw bytecode of the main script.
-    //ubyte[] mainScriptBytecode;
+    /// GScript properties global to the game.
+    GsObject* scriptProps;
     
-    /// GScript properties global to the game object.
-    //Dict!(GsDynamic, string) gsProperties;
+    GsDynamic bindScriptFunc(string name, GsNativeFn fn)
+    {
+        return bindScriptFunc(name, fn, null);
+    }
     
-    /// Command line arguments as an array of GsDynamic.
-    //GsDynamic[] gsArgs;
+    GsDynamic bindScriptFunc(string name, GsNativeFn fn, Object self)
+    {
+        auto value = gsNativeFunction(gsBind(&globalScriptArena, fn, cast(void*)self));
+        vm.set(name, value);
+        return value;
+    }
     
-    /// Arguments array for calling script event handlers.
-    //GsDynamic[4] gsEventHandlerArgs;
+    GsDynamic bindScriptProp(string name, GsDynamic value)
+    {
+        gsObjSet(scriptProps, name, value);
+        return value;
+    }
     
     /**
      * Initializes the `BaseGame` object.
@@ -101,69 +128,48 @@ class BaseGame: Application
     {
         super(winWidth, winHeight, fullscreen, windowTitle, args);
         
-        /++
         // Initialize VM
-        vm = New!GsVirtualMachine(this);
-        vm.set("log", GsDynamic(&vmLog));
-        vm.set("logDebug", GsDynamic(&vmLogDebug));
-        vm.set("logInfo", GsDynamic(&vmLogInfo));
-        vm.set("logWarning", GsDynamic(&vmLogWarning));
-        vm.set("logError", GsDynamic(&vmLogError));
-        vm.set("logFatalError", GsDynamic(&vmLogFatalError));
-        vm.set("queueUserEvent", GsDynamic(&vmQueueUserEvent));
-        vm.set("send", GsDynamic(&vmSend));
-        vm.set("game", GsDynamic(this));
+        vm = gsVmCreate();
+        bindScriptFunc("log", &vmLog, this);
+        bindScriptFunc("logDebug", &vmLogDebug, this);
+        bindScriptFunc("logInfo", &vmLogInfo, this);
+        bindScriptFunc("logWarning", &vmLogWarning, this);
+        bindScriptFunc("logError", &vmLogError, this);
+        bindScriptFunc("logFatalError", &vmLogError, this);
+        bindScriptFunc("queueUserEvent", &vmQueueUserEvent, this);
+        bindScriptFunc("send", &vmSend, this);
         
-        gsEventHandlerArgs[0] = this;
-        gsProperties = dict!(GsDynamic, string);
-        gsProperties["configFilename"] = GsDynamic(configFilename);
-        gsProperties["logLevel"] = GsDynamic(logLevel);
-        if (args.length)
+        //gsEventHandlerArgs[0] = this;
+        
+        scriptProps = vm.createObject();
+        vm.set("game", gsObject(scriptProps));
+        bindScriptProp("configFilename", gsString(configFilename));
+        bindScriptProp("logLevel", gsNumber(logLevel));
+        GsDynamic[] gsArgs;
+        if (args.length > 0)
         {
-            gsArgs = New!(GsDynamic[])(args.length);
+            gsArgs = vm.createArray(args.length);
             foreach(i, v; args)
             {
-                gsArgs[i] = GsDynamic(v);
+                gsArgs[i] = gsString(v);
             }
         }
-        gsProperties["args"] = GsDynamic(gsArgs);
-        gsProperties["path"] = GsDynamic(path);
-        gsProperties["directory"] = GsDynamic(directory);
-        gsProperties["appDataFolderName"] = GsDynamic(appDataFolderName);
-        gsProperties["customMountPaths"] = GsDynamic(customMountPaths);
+        bindScriptProp("args", gsArray(gsArgs));
+        bindScriptProp("path", gsString(path));
+        bindScriptProp("directory", gsString(directory));
+        bindScriptProp("appDataFolderName", gsString(appDataFolderName));
+        bindScriptProp("customMountPaths", gsString(customMountPaths));
         
         if ("mainScript.path" in config.props)
             mainScriptPath = config.props["mainScript.path"].toString;
         
-        // Load main script
-        if (fileExists(mainScriptPath))
+        // Run main script
+        mainScript = compileScript(mainScriptPath);
+        if (mainScript.ready)
         {
-            FileStat s;
-            if (vfs.stat(mainScriptPath, s))
-            {
-                size_t size = cast(size_t)s.sizeInBytes;
-                if (size > 0)
-                {
-                    logDebug("Loading ", mainScriptPath, "...");
-                    auto istrm = vfs.openForInput(mainScriptPath);
-                    mainScriptBytecode = New!(ubyte[])(size);
-                    istrm.fillArray(mainScriptBytecode);
-                    Delete(istrm);
-                    
-                    mainScriptProgram = loadBytecode(mainScriptBytecode);
-                    if (mainScriptProgram.length)
-                    {
-                        vm.load(mainScriptProgram);
-                        vm.run();
-                    }
-                }
-            }
+            vm.load(mainScript.instructions);
+            vm.run();
         }
-        else
-        {
-            logWarning("scripts/main.gsc not found");
-        }
-        ++/
     }
     
     /// Destructor. Releases VM and game-owned objects.
@@ -171,13 +177,10 @@ class BaseGame: Application
     {
         worlds.free();
         
-        /++
-        if (mainScriptBytecode.length)
-            Delete(mainScriptBytecode);
-        Delete(gsProperties);
-        if (gsArgs.length)
-            Delete(gsArgs);
-        ++/
+        gsVmDestroy(vm);
+        mainScript.free();
+        globalScriptArena.release();
+        tempScriptArena.release();
     }
     
     /// Adds a world object to the worlds array.
@@ -185,6 +188,65 @@ class BaseGame: Application
     {
         worlds.append(world);
         return world;
+    }
+    
+    GScript compileScript(string path)
+    {
+        GScript script;
+        if (fileExists(path))
+        {
+            FileStat s;
+            if (vfs.stat(path, s))
+            {
+                size_t size = cast(size_t)s.sizeInBytes;
+                if (size > 0)
+                {
+                    logDebug("Loading ", path, "...");
+                    
+                    auto istrm = vfs.openForInput(mainScriptPath);
+                    script.codeArena.setBlockSize(64 * 1024);
+                    char[] code = script.codeArena.allocateString(size);
+                    istrm.fillArray(code);
+                    Delete(istrm);
+                    if (!gsCompile(&script.codeArena, cast(string)code, path, &script.instructions))
+                    {
+                        logError("Script compilation failed");
+                        script.free();
+                        return script;
+                    }
+                    
+                    if (script.instructions.length == 0)
+                    {
+                        logWarning("Script does nothing");
+                        script.free();
+                        return script;
+                    }
+                    
+                    script.ready = true;
+                    return script;
+                }
+                else
+                {
+                    logError("Empty file: ", path);
+                    return script;
+                }
+            }
+            else
+            {
+                logWarning(path, " not found");
+                return script;
+            }
+        }
+        else
+        {
+            logWarning(path, " not found");
+            return script;
+        }
+    }
+    
+    string scriptString(GsDynamic value)
+    {
+        return gsToString(&tempScriptArena, value);
     }
     
     /++
@@ -213,6 +275,8 @@ class BaseGame: Application
         
         //gsEventHandlerArgs[1] = GsDynamic(t.delta);
         //triggerScriptEvent("onUpdate", gsEventHandlerArgs[0..2]);
+        
+        tempScriptArena.reset();
     }
     
     /**
@@ -223,117 +287,96 @@ class BaseGame: Application
         //gsEventHandlerArgs[1] = GsDynamic(key);
         //triggerScriptEvent("onKeyDown", gsEventHandlerArgs[0..2]);
     }
-    
-    /++
-    /// GsObject property getter.
-    GsDynamic get(string key)
-    {
-        switch(key)
-        {
-            case "activeWorld":
-                if (activeWorld)
-                    return GsDynamic(activeWorld);
-                else
-                    return GsDynamic();
-            default:
-                auto v = key in gsProperties;
-                if (v)
-                    return *v;
-                else
-                    return GsDynamic();
-        }
-    }
-    
-    /// GsObject property setter.
-    void set(string key, GsDynamic value)
-    {
-        gsProperties[key] = value;
-    }
-    
-    /// GsObject property existence check.
-    bool contains(string key)
-    {
-        switch(key)
-        {
-            case "activeWorld": return true;
-            default:
-                if ((key in gsProperties) !is null)
-                    return true;
-                else
-                    return false;
-        }
-    }
-    
-    /// GsObject prototype assignment (not used).
-    void setPrototype(GsObject obj)
-    {
-        // No-op
-    }
-    
-    /// Built-in VM log function. Exposed to scripts as `global.log`.
-    GsDynamic vmLog(GsDynamic[] args)
-    {
-        auto logLevel = cast(LogLevel)cast(uint)args[1].asNumber;
-        auto message = args[2].toString;
-        log(logLevel, message);
+}
+
+/// Built-in VM log function. Exposed to scripts as `log`.
+GsDynamic vmLog(void* self, GsDynamic[] args)
+{
+    BaseGame game = cast(BaseGame)self;
+    if (game is null)
         return GsDynamic();
-    }
-    
-    /// Built-in VM log function. Exposed to scripts as `global.logDebug`.
-    GsDynamic vmLogDebug(GsDynamic[] args)
-    {
-        auto message = args[1].toString;
-        logDebug(message);
+    auto logLevel = cast(LogLevel)cast(uint)args[1].asNumber;
+    auto message = game.scriptString(args[2]);
+    log(logLevel, message);
+    return GsDynamic();
+}
+
+/// Built-in VM log function. Exposed to scripts as `logDebug`.
+GsDynamic vmLogDebug(void* self, GsDynamic[] args)
+{
+    BaseGame game = cast(BaseGame)self;
+    if (game is null)
         return GsDynamic();
-    }
-    
-    /// Built-in VM log function. Exposed to scripts as `global.logInfo`.
-    GsDynamic vmLogInfo(GsDynamic[] args)
-    {
-        auto message = args[1].toString;
-        logInfo(message);
+    auto message = game.scriptString(args[1]);
+    logDebug(message);
+    return GsDynamic();
+}
+
+/// Built-in VM log function. Exposed to scripts as `logInfo`.
+GsDynamic vmLogInfo(void* self, GsDynamic[] args)
+{
+    BaseGame game = cast(BaseGame)self;
+    if (game is null)
         return GsDynamic();
-    }
-    
-    /// Built-in VM log function. Exposed to scripts as `global.logWarning`.
-    GsDynamic vmLogWarning(GsDynamic[] args)
-    {
-        auto message = args[1].toString;
-        logWarning(message);
+    auto message = game.scriptString(args[1]);
+    logInfo(message);
+    return GsDynamic();
+}
+
+/// Built-in VM log function. Exposed to scripts as `logWarning`.
+GsDynamic vmLogWarning(void* self, GsDynamic[] args)
+{
+    BaseGame game = cast(BaseGame)self;
+    if (game is null)
         return GsDynamic();
-    }
-    
-    /// Built-in VM log function. Exposed to scripts as `global.logError`.
-    GsDynamic vmLogError(GsDynamic[] args)
-    {
-        auto message = args[1].toString;
-        logError(message);
+    auto message = game.scriptString(args[1]);
+    logWarning(message);
+    return GsDynamic();
+}
+
+/// Built-in VM log function. Exposed to scripts as `logError`.
+GsDynamic vmLogError(void* self, GsDynamic[] args)
+{
+    BaseGame game = cast(BaseGame)self;
+    if (game is null)
         return GsDynamic();
-    }
-    
-    /// Built-in VM log function. Exposed to scripts as `global.logFatalError`.
-    GsDynamic vmLogFatalError(GsDynamic[] args)
-    {
-        auto message = args[1].toString;
-        logFatalError(message);
+    auto message = game.scriptString(args[1]);
+    logError(message);
+    return GsDynamic();
+}
+
+/// Built-in VM log function. Exposed to scripts as `logFatalError`.
+GsDynamic vmLogFatalError(void* self, GsDynamic[] args)
+{
+    BaseGame game = cast(BaseGame)self;
+    if (game is null)
         return GsDynamic();
-    }
-    
-    /// Built-in VM user event function. Exposed to scripts as `global.queueUserEvent`.
-    GsDynamic vmQueueUserEvent(GsDynamic[] args)
-    {
-        int code = cast(int)args[1].asNumber;
-        eventManager.queueUserEvent(code);
+    auto message = game.scriptString(args[1]);
+    logFatalError(message);
+    return GsDynamic();
+}
+
+/// Built-in VM user event function. Exposed to scripts as `queueUserEvent`.
+GsDynamic vmQueueUserEvent(void* self, GsDynamic[] args)
+{
+    BaseGame game = cast(BaseGame)self;
+    if (game is null)
         return GsDynamic();
-    }
     
-    /// Built-in VM message send function. Exposed to scripts as `global.send`.
-    GsDynamic vmSend(GsDynamic[] args)
-    {
-        auto recipient = args[1].asString;
-        auto message = args[2].asString;
-        queueMessage(recipient, message, null, 1);
+    int code = cast(int)args[1].asNumber;
+    game.eventManager.queueUserEvent(code);
+    return GsDynamic();
+}
+
+/// Built-in VM message send function. Exposed to scripts as `send`.
+GsDynamic vmSend(void* self, GsDynamic[] args)
+{
+    BaseGame game = cast(BaseGame)self;
+    if (game is null)
         return GsDynamic();
-    }
-    ++/
+    
+    auto recipient = args[1].asString;
+    auto message = args[2].asString;
+    game.queueMessage(recipient, message, null, 1);
+    return GsDynamic();
 }

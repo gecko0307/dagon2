@@ -1768,7 +1768,7 @@ abstract class EventListener: EventDispatcher
      *   code = User event code.
      *   payload = Optional pointer to arbitrary data to be passed with the event.
      */
-    protected void generateUserEvent(int code, void* payload = null)
+    void generateUserEvent(int code, void* payload = null)
     {
         eventManager.queueUserEvent(code, payload);
     }
@@ -1782,7 +1782,7 @@ abstract class EventListener: EventDispatcher
      *   payload = Optional pointer to be passed with the event.
      *   domain = Message domain/communication layer (ITC or main-thread).
      */
-    protected void queueMessage(string recipient, string message, void* payload = null, int domain = MessageDomain.ITC)
+    void queueMessage(string recipient, string message, void* payload = null, int domain = MessageDomain.ITC)
     {
         Event task = messageEvent(address, recipient, message, payload, domain);
         eventManager.queueEvent(task);
@@ -1798,7 +1798,7 @@ abstract class EventListener: EventDispatcher
      *   payload = Optional pointer to be passed with the event.
      *   domain = Message domain/communication layer (ITC or main-thread).
      */
-    protected void queueTask(scope TaskCallback callback, void* payload = null, int domain = MessageDomain.ITC)
+    void queueTask(scope TaskCallback callback, void* payload = null, int domain = MessageDomain.ITC)
     {
         Event task = taskEvent(address, "", callback, payload, domain);
         eventManager.queueEvent(task);
@@ -1811,7 +1811,7 @@ abstract class EventListener: EventDispatcher
      *   level = Log level.
      *   message = Log message.
      */
-    protected void queueLog(LogLevel level, string message)
+    void queueLog(LogLevel level, string message)
     {
         Event e = Event(EventType.Log);
         e.logLevel = level;
