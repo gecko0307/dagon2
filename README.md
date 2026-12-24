@@ -40,8 +40,8 @@ If you like Dagon, support it on [Patreon](https://www.patreon.com/gecko0307) or
 * HDR rendering with all industry-standard tonemapping operators, including Reinhard, Hable/Uncharted, Unreal, ACES, Uchimura, AgX and Khronos PBR Neutral. Automatic exposure support
 * HDR displays (scRGB) support
 * HDRI environment maps. Equirectangular HDRI to cubemap conversion. GPU-based cubemap prefiltering with importance sampling. Loading prebaked cubemaps from DDS or KTX files
-* Directional lights with cascaded shadow mapping
-* Spherical area lights with dual paraboloid shadow mapping
+* Directional lights with cascaded shadow maps
+* Spherical area lights with virtualized dual-paraboloid shadow maps (VDPSM)
 * Spot lights (TODO: perspective shadow mapping)
 * Normal mapping, parallax mapping
 * Deferred decals with normal mapping and PBR material properties
