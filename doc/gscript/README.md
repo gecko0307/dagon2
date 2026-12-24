@@ -33,4 +33,44 @@ Scripts are compiled and executed with `BaseGame` class methods:
 
 ## Script Events
 
+Idiomatic, recommended way to integrate script-based logic into the game is through Dagon's event system. You can do it by registering script event handlers. For example, the following GScript code subscribes to key press events:
+
+```
+game.onKeyDown = func(key)
+{
+    logInfo(key);
+};
+```
+
+To trigger such events, call `BaseGame.triggerScriptEvent` method:
+
+```d
+override void onKeyDown(int key)
+{
+    game.triggerScriptEvent("onKeyDown", gsNumber(key));
+}
+```
+
+`game` is Dagon's built-in global object, but you can add your own:
+
+```d
+GsObject* player = game.createGlobalScriptObject("player");
+gsObjSet(player, "name", gsString("John Doe"));
+```
+
+It will be available to scripts as `player`:
+
+```
+player.init = func()
+{
+    logInfo(player.name); // prints "John Doe" to the log
+};
+```
+
+```
+game.triggerScriptEvent(player, "init");
+```
+
+## Binding D Functions
+
 TODO

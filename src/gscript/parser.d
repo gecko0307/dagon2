@@ -28,6 +28,8 @@ DEALINGS IN THE SOFTWARE.
 
 module gscript.parser;
 
+import dagon.core.logger;
+
 import gscript.arena;
 import gscript.vec;
 import gscript.dict;
@@ -573,11 +575,12 @@ struct GsParser
         return strEq(currentToken.value, s);
     }
 
-    void stop(const(char)[] a, const(char)[] b = null, const(char)[] c = null, const(char)[] d = null, const(char)[] e = null)
+    void stop(A...)(A args)
     {
         if (running)
         {
             running = false;
+            /++
             StrBuf nb;
             nb.putUlong(lexer.line);
             gsWrite(filename);
@@ -585,12 +588,18 @@ struct GsParser
             gsWrite(nb.str());
             gsWrite("): ");
             nb.free();
+            /*
             gsWrite(a);
             gsWrite(b);
             gsWrite(c);
             gsWrite(d);
             gsWrite(e);
+            */
+            foreach(v; args)
+                gsWrite(v);
             gsWriteChar('\n');
+            ++/
+            logError(filename, "(", lexer.line, "): ", args);
         }
     }
 

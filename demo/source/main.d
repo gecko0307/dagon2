@@ -101,6 +101,13 @@ class TestWorld: World
         
         auto ePlane = scene.addEntity();
         ePlane.drawable = New!ShapePlane(10, 10, 1, gpu, this);
+        
+        GsObject* player = game.createGlobalScriptObject("player");
+        gsObjSet(player, "name", gsString("John Doe"));
+        GScript script = game.compileScript("scripts/test.gs");
+        game.runScript(script);
+        game.triggerScriptEvent(player, "init");
+        script.free();
     }
     
     override void onUpdate(Time t)

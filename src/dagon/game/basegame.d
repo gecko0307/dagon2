@@ -99,24 +99,6 @@ class BaseGame: Application
     /// Call main script event handlers or not.
     bool scriptEventsEnabled = true;
     
-    GsDynamic bindScriptFunc(string name, GsNativeFn fn)
-    {
-        return bindScriptFunc(name, fn, null);
-    }
-    
-    GsDynamic bindScriptFunc(string name, GsNativeFn fn, Object self)
-    {
-        auto value = gsNativeFunction(gsBind(&globalScriptArena, fn, cast(void*)self));
-        vm.set(name, value);
-        return value;
-    }
-    
-    GsDynamic bindScriptProp(string name, GsDynamic value)
-    {
-        gsObjSet(scriptProps, name, value);
-        return value;
-    }
-    
     /**
      * Initializes the `BaseGame` object.
      *
@@ -292,6 +274,48 @@ class BaseGame: Application
         {
             vm.call(gsToString(null, handler), args);
         }
+    }
+    
+    ///
+    void triggerScriptEvent(GsObject* obj, string name, GsDynamic[] args...)
+    {
+        if (!scriptEventsEnabled)
+            return;
+        
+        GsDynamic handler = gsObjGet(obj, name);
+        if (handler.type == GsDynamicType.String)
+        {
+            vm.call(gsToString(null, handler), args);
+        }
+    }
+    
+    ///
+    GsObject* createGlobalScriptObject(string name)
+    {
+        GsObject* obj = vm.createObject();
+        vm.set(name, gsObject(obj));
+        return obj;
+    }
+    
+    ///
+    GsDynamic bindScriptFunc(string name, GsNativeFn fn)
+    {
+        return bindScriptFunc(name, fn, null);
+    }
+    
+    ///
+    GsDynamic bindScriptFunc(string name, GsNativeFn fn, Object self)
+    {
+        auto value = gsNativeFunction(gsBind(&globalScriptArena, fn, cast(void*)self));
+        vm.set(name, value);
+        return value;
+    }
+    
+    ///
+    GsDynamic bindScriptProp(string name, GsDynamic value)
+    {
+        gsObjSet(scriptProps, name, value);
+        return value;
     }
     
     /**
