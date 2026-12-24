@@ -63,6 +63,18 @@ struct GScript
     }
 }
 
+struct GScriptLibrary
+{
+    GsLibrary* lib;
+    Arena libArena;
+    GScript script;
+    
+    void free()
+    {
+        libArena.release();
+    }
+}
+
 /**
  * Basic game class for Dagon applications.
  *
@@ -276,7 +288,7 @@ class BaseGame: Application
         }
     }
     
-    ///
+    /// Calls a method of the given script object.
     void callScriptMethod(GsObject* obj, string name, GsDynamic[] args...)
     {
         GsDynamic handler = gsObjGet(obj, name);

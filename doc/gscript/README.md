@@ -66,7 +66,7 @@ GsObject* player = game.createGlobalScriptObject("player");
 gsObjSet(player, "name", gsString("John Doe"));
 ```
 
-It will be available to scripts as `player`:
+It will be available to scripts as a global object `player`:
 
 ```
 player.init = func()
@@ -82,9 +82,5 @@ game.callScriptMethod(player, "init");
 ```
 
 ## Exposing D Functions to Scripts
-
-TODO
-
-## Script Libraries
 
 TODO
