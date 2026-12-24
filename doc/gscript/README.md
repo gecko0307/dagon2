@@ -21,5 +21,16 @@ GScript3 is a curly-bracket language heavily influenced by JavaScript, but provi
 - The language is object-oriented and relies on prototype-based inheritance. Objects are created from other objects (prototypes), and property lookup follows the prototype chain: it first checks the object itself; if not found, it falls back to the prototype. Objects can have methods (function properties) that always implicitly receive a reference to object itself as a first argument when called.
 - GScript3 is concurrent and implements a hybrid cooperative/preemptive multitasking. Threads are lightweight "green threads" managed by a scheduler built into the VM. Each thread is also a coroutine and may return a value (yield) multiple times. There are thread synchronization primitives (`await`, `sync`, Go-like channels).
 - Isolated arenas. By default threads allocate their dynamic data in isolated local heaps. Thread-local reference types (objects, arrays, dynamically constructed strings) are not allowed to escape outside the thread's context. Using `shared` keyword you can explicitly create data in the global heap to safely escape references. Escape checker disallows passing thread-local data to external functions, but this can be unsafely bypassed using `escape` keyword.
-- Error handling is done via an exception-like mechanism. Any thread can be terminated using `raise` keyword, yielding an arbitrary value, which is usually an error value, but can be anything. This mechanism is akin to exceptions, but the semantics of raising is not necessarily an error, it is application-specific.
+- Error handling is done via an exception-like mechanism. Any thread can be terminated using `raise` keyword, yielding an arbitrary value, which is usually an error value, but can be anything; the semantics of raising is application-specific.
 - AST macros. Macro is a symbolic name for an abstract expression. It is inserted (expanded) to the AST at the point where it is referenced. This feature allows to define compile-time constants and parametrized expressions.
+
+## Basic Usage
+
+Scripts are compiled and executed with `BaseGame` class methods:
+
+- `GScript compileScript(string path)` - compiles a script without running it. Returns a `GScript` object with bytecode that can be executed or serialized to a file. `path` is virtual.
+- `void runScript(ref GScript script)` - runs a script.
+
+## Script Events
+
+TODO

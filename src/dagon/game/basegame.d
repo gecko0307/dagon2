@@ -187,7 +187,7 @@ class BaseGame: Application
         return world;
     }
     
-    /// Loads and compiles a script (without running).
+    /// Loads and compiles a script file (without running).
     GScript compileScript(string path)
     {
         GScript script;
@@ -208,14 +208,14 @@ class BaseGame: Application
                     Delete(istrm);
                     if (!gsCompile(&script.codeArena, cast(string)code, path, &script.instructions))
                     {
-                        logError("Script compilation failed");
+                        logError(path, ": script compilation failed");
                         script.free();
                         return script;
                     }
                     
                     if (script.instructions.length == 0)
                     {
-                        logWarning("Script does nothing");
+                        logWarning(path, ": script does nothing");
                         script.free();
                         return script;
                     }
@@ -225,7 +225,7 @@ class BaseGame: Application
                 }
                 else
                 {
-                    logError("Empty file: ", path);
+                    logError(path, " is empty");
                     return script;
                 }
             }
@@ -242,14 +242,37 @@ class BaseGame: Application
         }
     }
     
+    /// Compiles a script code (without running).
+    GScript compileScriptStr(string code, string filename)
+    {
+        GScript script;
+        script.codeArena.setBlockSize(64 * 1024);
+        if (!gsCompile(&script.codeArena, code, filename, &script.instructions))
+        {
+            logError(filename, ": script compilation failed");
+            script.free();
+            return script;
+        }
+        
+        if (script.instructions.length == 0)
+        {
+            logWarning(filename, ": script does nothing");
+            script.free();
+            return script;
+        }
+        
+        script.ready = true;
+        return script;
+    }
+    
     /// Runs a compiled script.
     void runScript(ref GScript script)
     {
-        if (script.ready)
-        {
-            vm.load(script.instructions);
-            vm.run();
-        }
+        if (!script.ready)
+            return;
+        
+        vm.load(script.instructions);
+        vm.run();
     }
     
     /// Converts a GsDynamic value to a temporary string that lives till the next frame.
