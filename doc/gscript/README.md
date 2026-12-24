@@ -14,7 +14,7 @@ Most popular scripting engines are too cumbersome for embedding in languages oth
 
 ## Features
 
-GScript3 is a curly-bracket language heavily influenced by JavaScript, but provides many unique features typically not found in popular scripting languages.
+GScript3 is a curly-bracket language heavily influenced by JavaScript, but it provides many unique features typically not found in popular scripting languages.
 
 - GScript3 supports all standard features like functions, variables, external symbols and calls.
 - The language is dynamically-typed. Variables can hold values of any type. Supported types are null, number, string, array, object, function, error and vector.
@@ -41,7 +41,7 @@ script.free(); // When it is not needed anymore
 
 ## Script Methods and Events
 
-Idiomatic, recommended way to integrate script-based logic into the game is through Dagon's event system. You can do it by registering script event handlers. For example, the following GScript code subscribes to key press events:
+The idiomatic and recommended way to integrate script-based logic into a game is through inversion of control, via Dagon's event system. This can be achieved by registering event handlers in scripts. For example, the following code in GScript subscribes to key-press events:
 
 ```
 game.onKeyDown = func(key)
@@ -81,6 +81,10 @@ Then you can run `player.init` in the game:
 game.callScriptMethod(player, "init");
 ```
 
-## Binding D Functions
+## Exposing D Functions to Scripts
+
+TODO
+
+## Script Libraries
 
 TODO

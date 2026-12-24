@@ -616,17 +616,12 @@ private bool isRefType(uint t)
 struct GsVirtualMachine
 {
     GsObject base;
-
-    StrDict!GsDynamic globals;     // Built-in variables
-
+    StrDict!GsDynamic globals; // Built-in variables
     GsLibrary* mainLibrary;
-
     Arena heap;
-
     Vec!(GsThread*) threads;
     GsThread* mainThread;
     GsThread* currentThread;
-
     bool running;
     size_t numActiveThreads;
 
