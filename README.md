@@ -16,10 +16,9 @@ If you like Dagon, support it on [Patreon](https://www.patreon.com/gecko0307) or
 
 ## Screenshots
 
-[![Screenshot 1](https://blog.pixperfect.online/wp-content/uploads/2026/08/dagon2-cyberpunk-street4.jpg)](https://blog.pixperfect.online/wp-content/uploads/2026/08/dagon2-cyberpunk-street4.jpg)
-[![Screenshot 2](https://blog.pixperfect.online/wp-content/uploads/2026/08/dagon2-cyberpunk-street1.jpg)](https://blog.pixperfect.online/wp-content/uploads/2026/08/dagon2-cyberpunk-street1.jpg)
-[![Screenshot 3](https://blog.pixperfect.online/wp-content/uploads/2026/04/dagon2-pbr-test3.jpg)](https://blog.pixperfect.online/wp-content/uploads/2026/04/dagon2-pbr-test3.jpg)
-[![Screenshot 4](https://blog.pixperfect.online/wp-content/uploads/2026/08/dagon-sponza-new.jpg)](https://blog.pixperfect.online/wp-content/uploads/2026/08/dagon-sponza-new.jpg)
+[![Screenshot 1](https://blog.pixperfect.online/wp-content/uploads/2026/12/dagon2-cyberpunk-city-1.jpg)](https://blog.pixperfect.online/wp-content/uploads/2026/12/dagon2-cyberpunk-city-1.jpg)
+[![Screenshot 2](https://blog.pixperfect.online/wp-content/uploads/2026/04/dagon2-pbr-test3.jpg)](https://blog.pixperfect.online/wp-content/uploads/2026/04/dagon2-pbr-test3.jpg)
+[![Screenshot 3](https://blog.pixperfect.online/wp-content/uploads/2026/08/dagon-sponza-new.jpg)](https://blog.pixperfect.online/wp-content/uploads/2026/08/dagon-sponza-new.jpg)
 
 ## Features
 
