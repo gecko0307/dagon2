@@ -580,25 +580,6 @@ struct GsParser
         if (running)
         {
             running = false;
-            /++
-            StrBuf nb;
-            nb.putUlong(lexer.line);
-            gsWrite(filename);
-            gsWrite("(");
-            gsWrite(nb.str());
-            gsWrite("): ");
-            nb.free();
-            /*
-            gsWrite(a);
-            gsWrite(b);
-            gsWrite(c);
-            gsWrite(d);
-            gsWrite(e);
-            */
-            foreach(v; args)
-                gsWrite(v);
-            gsWriteChar('\n');
-            ++/
             logError(filename, "(", lexer.line, "): ", args);
         }
     }

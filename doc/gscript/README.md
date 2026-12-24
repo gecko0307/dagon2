@@ -31,7 +31,15 @@ Scripts are compiled and executed with `BaseGame` class methods:
 - `GScript compileScript(string path)` - compiles a script without running it. Returns a `GScript` object with bytecode that can be executed or serialized to a file. `path` is virtual.
 - `void runScript(ref GScript script)` - runs a script.
 
-## Script Events
+Example:
+
+```d
+GScript script = game.compileScript("scripts/hello.gs");
+game.runScript(script);
+script.free(); // When it is not needed anymore
+```
+
+## Script Methods and Events
 
 Idiomatic, recommended way to integrate script-based logic into the game is through Dagon's event system. You can do it by registering script event handlers. For example, the following GScript code subscribes to key press events:
 
@@ -67,8 +75,10 @@ player.init = func()
 };
 ```
 
+Then you can run `player.init` in the game:
+
 ```
-game.triggerScriptEvent(player, "init");
+game.callScriptMethod(player, "init");
 ```
 
 ## Binding D Functions

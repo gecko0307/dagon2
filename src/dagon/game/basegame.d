@@ -183,7 +183,7 @@ class BaseGame: Application
                 {
                     logDebug("Loading ", path, "...");
                     
-                    auto istrm = vfs.openForInput(mainScriptPath);
+                    auto istrm = vfs.openForInput(path);
                     script.codeArena.setBlockSize(64 * 1024);
                     char[] code = script.codeArena.allocateString(size);
                     istrm.fillArray(code);
@@ -277,11 +277,8 @@ class BaseGame: Application
     }
     
     ///
-    void triggerScriptEvent(GsObject* obj, string name, GsDynamic[] args...)
+    void callScriptMethod(GsObject* obj, string name, GsDynamic[] args...)
     {
-        if (!scriptEventsEnabled)
-            return;
-        
         GsDynamic handler = gsObjGet(obj, name);
         if (handler.type == GsDynamicType.String)
         {

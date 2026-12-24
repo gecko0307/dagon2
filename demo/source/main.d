@@ -106,7 +106,7 @@ class TestWorld: World
         gsObjSet(player, "name", gsString("John Doe"));
         GScript script = game.compileScript("scripts/test.gs");
         game.runScript(script);
-        game.triggerScriptEvent(player, "init");
+        game.callScriptMethod(player, "init");
         script.free();
     }
     
