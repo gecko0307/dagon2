@@ -102,22 +102,25 @@ class DeferredRenderer: Renderer
     
     DeferredRendererProfile profile;
     
-    this(GPU gpu, EventManager eventManager)
+    protected GBufferConfig gbufferConfigDefault = {
+        colorTargetFormat: SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        normalTargetFormat: SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM, // SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
+        roughnessMetallicTargetFormat: SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        emissionTargetFormat: SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT,
+        velocityTargetFormat: SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
+        radianceTargetFormat: SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
+    };
+    
+    this(GPU gpu, EventManager eventManager, GBufferConfig* gbufferConfig = null)
     {
         super(gpu, eventManager);
         
         logInfo("Initializing DeferredRenderer...");
         
-        GBufferConfig gbufferConfig = {
-            colorTargetFormat: SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-            normalTargetFormat: SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, //SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM,
-            roughnessMetallicTargetFormat: SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-            emissionTargetFormat: SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT,
-            velocityTargetFormat: SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
-            radianceTargetFormat: SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
-        };
+        if (gbufferConfig is null)
+            gbufferConfig = &gbufferConfigDefault;
         
-        gbuffer = New!GBuffer(gpu, &gbufferConfig, this);
+        gbuffer = New!GBuffer(gpu, gbufferConfig, this);
         ppContext = New!PostProcessingContext(gpu, gbuffer, this);
         
         csmPass = New!CSMPass(this, gbuffer);

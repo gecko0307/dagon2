@@ -87,6 +87,16 @@ class Game: BaseGame
     /// BRDF lookup table texture.
     Texture brdfLUT;
     
+    ///
+    protected GBufferConfig gbufferConfig = {
+        colorTargetFormat: SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        normalTargetFormat: SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM, // SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
+        roughnessMetallicTargetFormat: SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        emissionTargetFormat: SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT,
+        velocityTargetFormat: SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
+        radianceTargetFormat: SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
+    };
+    
     /**
      * Constructs a new game instance.
      *
@@ -135,7 +145,7 @@ class Game: BaseGame
         // Create renderers
         cubemapRenderer = New!CubemapRenderer(gpu, eventManager, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
         brdflutRenderer = New!BRDFLUTRenderer(gpu, eventManager, SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT);
-        renderer = New!DeferredRenderer(gpu, eventManager);
+        renderer = New!DeferredRenderer(gpu, eventManager, &gbufferConfig);
         
         // Generate Smith BRDF LUT
         brdfLUT = generateBRDFLUT(256, this);
