@@ -29,8 +29,9 @@ DEALINGS IN THE SOFTWARE.
  * Shadow atlas for dual-paraboloid shadow maps of point and area lights.
  *
  * All lights share one two-layer depth texture (one layer per hemisphere).
- * A light occupies the same square tile in both layers. Tiles are
- * redistributed every frame according to the importance of the lights.
+ * A light occupies the same square tile in both layers. Sizes of tiles
+ * follow the importance of the lights. A light keeps its tile while its
+ * size doesn't change, so that shadows of static lights can be cached.
  *
  * Copyright: Timur Gafarov 2026
  * License: $(LINK2 https://boost.org/LICENSE_1_0.txt, Boost License 1.0).
@@ -59,17 +60,18 @@ struct ShadowAtlasTile
 }
 
 /**
- * Places square tiles into the atlas along a Z-order (Morton) curve.
+ * Places square tiles into the atlas.
  *
- * Tile sizes must be powers of two and must be requested from largest to
- * smallest. Under these conditions every tile is naturally aligned and
- * the atlas is packed without gaps.
+ * The atlas is divided into cells, numbered along a Z-order (Morton) curve.
+ * A tile with a power-of-two size occupies a continuous, aligned range of
+ * these numbers, so occupancy fits into a bit mask and tiles can be released
+ * and reused without moving the others. There can be at most 64 cells.
  */
 struct ShadowAtlasAllocator
 {
     uint atlasSize = 2048;
     uint cellSize = 256;
-    uint cursor = 0;
+    ulong occupied = 0;
     
     ///
     bool allocate(uint size, out ShadowAtlasTile tile)
@@ -78,20 +80,64 @@ struct ShadowAtlasAllocator
         uint side = size / cellSize;
         uint numCells = side * side;
         
-        if (cursor + numCells > cellsPerSide * cellsPerSide)
-            return false;
-        
-        uint x = 0, y = 0;
-        foreach(bit; 0..16)
+        for (uint i = 0; i + numCells <= cellsPerSide * cellsPerSide; i += numCells)
         {
-            x |= ((cursor >> (2 * bit)) & 1) << bit;
-            y |= ((cursor >> (2 * bit + 1)) & 1) << bit;
+            ulong mask = cellMask(i, numCells);
+            if (occupied & mask)
+                continue;
+            
+            uint x = 0, y = 0;
+            foreach(bit; 0..3)
+            {
+                x |= ((i >> (2 * bit)) & 1) << bit;
+                y |= ((i >> (2 * bit + 1)) & 1) << bit;
+            }
+            
+            tile = ShadowAtlasTile(x * cellSize, y * cellSize, size);
+            occupied |= mask;
+            return true;
         }
         
-        tile = ShadowAtlasTile(x * cellSize, y * cellSize, size);
-        cursor += numCells;
-        return true;
+        return false;
     }
+    
+    ///
+    void release(ShadowAtlasTile tile)
+    {
+        uint x = tile.x / cellSize;
+        uint y = tile.y / cellSize;
+        uint i = 0;
+        foreach(bit; 0..3)
+        {
+            i |= ((x >> bit) & 1) << (2 * bit);
+            i |= ((y >> bit) & 1) << (2 * bit + 1);
+        }
+        uint side = tile.size / cellSize;
+        occupied &= ~cellMask(i, side * side);
+    }
+    
+   protected:
+    static ulong cellMask(uint first, uint count)
+    {
+        ulong bits = (count >= 64)? ulong.max : (1UL << count) - 1;
+        return bits << first;
+    }
+}
+
+/// A light that currently owns a tile.
+struct ShadowAtlasResident
+{
+    Light light;
+    ShadowAtlasTile tile;
+    
+    /// Hash of everything that was drawn into the tile.
+    ulong signature;
+    
+    /// The tile contains a valid cached shadow map.
+    bool cached;
+    
+    bool alive;
+    bool visible;
 }
 
 /**
@@ -131,6 +177,14 @@ class ShadowAtlas: Owner
     uint numLights;
     
     protected float[maxCandidates] scores;
+    
+    // Owners of tiles, including lights that are currently off-screen
+    protected ShadowAtlasResident[maxCandidates] residents;
+    protected uint numResidents;
+    protected ShadowAtlasAllocator allocator;
+    
+    /// Number of tiles redrawn in the last frame.
+    uint numRedrawn;
     
     ///
     this(GPU gpu, uint size, Owner owner)
@@ -191,6 +245,8 @@ class ShadowAtlas: Owner
             logError("Failed to create shadow atlas texture");
         
         numLights = 0;
+        numResidents = 0;
+        allocator = ShadowAtlasAllocator(size, size / 8);
     }
     
     /**
@@ -217,17 +273,30 @@ class ShadowAtlas: Owner
         
         uint count = 0;
         
+        foreach(ref r; residents[0..numResidents])
+        {
+            r.alive = false;
+            r.visible = false;
+        }
+        
         foreach(entity; entities)
         {
             Light light = cast(Light)entity;
             if (light is null || light.type == LightType.Sun)
                 continue;
             
-            uint previousSize = light.shadowTile.size;
             light.shadowTile = ShadowAtlasTile.init;
             
             if (!light.shining || !light.shadowEnabled || light.volumeRadius <= 0.0f)
                 continue;
+            
+            uint previousSize = 0;
+            int index = findResident(light);
+            if (index >= 0)
+            {
+                residents[index].alive = true;
+                previousSize = residents[index].tile.size;
+            }
             
             // Skip lights whose volume is outside the view frustum
             Vector3f p = light.positionWorld * viewMatrix;
@@ -258,8 +327,18 @@ class ShadowAtlas: Owner
             scores[i] = score;
         }
         
-        ShadowAtlasAllocator allocator = ShadowAtlasAllocator(size, size / 8);
-        numLights = 0;
+        // Free the tiles of removed or disabled lights.
+        // They must not be dereferenced, they may be deleted already
+        for (uint i = numResidents; i > 0; i--)
+        {
+            if (!residents[i - 1].alive)
+                removeResident(i - 1);
+        }
+        
+        // Choose tile sizes, most important lights first
+        uint[maxCandidates] tileSizes;
+        uint numCells = 0;
+        uint numWanted = 0;
         
         foreach(rank; 0..count)
         {
@@ -271,12 +350,121 @@ class ShadowAtlas: Owner
             if (tileSize > limit)
                 tileSize = limit;
             
-            ShadowAtlasTile tile;
-            if (!allocator.allocate(tileSize, tile))
+            uint side = tileSize / allocator.cellSize;
+            if (numCells + side * side > 64)
                 break;
+            numCells += side * side;
+            tileSizes[rank] = tileSize;
+            numWanted++;
+        }
+        
+        // Lights that keep their size stay where they are
+        foreach(rank; 0..numWanted)
+        {
+            int index = findResident(lights[rank]);
+            if (index < 0)
+                continue;
+            if (residents[index].tile.size == tileSizes[rank])
+                residents[index].visible = true;
+            else
+                removeResident(index);
+        }
+        
+        foreach(rank; 0..numWanted)
+        {
+            if (findResident(lights[rank]) >= 0)
+                continue;
             
-            lights[rank].shadowTile = tile;
-            numLights++;
+            ShadowAtlasTile tile;
+            bool allocated = allocator.allocate(tileSizes[rank], tile);
+            
+            // Make room by evicting lights that are not visible now
+            while (!allocated && evictInvisible())
+                allocated = allocator.allocate(tileSizes[rank], tile);
+            
+            if (!allocated)
+            {
+                // The atlas is fragmented, pack it from scratch
+                repack(tileSizes[0..numWanted]);
+                break;
+            }
+            
+            addResident(lights[rank], tile);
+        }
+        
+        numLights = numWanted;
+        foreach(rank; 0..numWanted)
+            lights[rank].shadowTile = residents[findResident(lights[rank])].tile;
+    }
+    
+    /**
+     * Tells if the tile of a visible light has to be drawn in this frame.
+     *
+     * Params:
+     *   light     = A light from the `lights` list.
+     *   signature = Hash of everything that is going to be drawn.
+     */
+    bool needsRedraw(Light light, ulong signature)
+    {
+        ShadowAtlasResident* r = &residents[findResident(light)];
+        return !light.shadowStatic || light.shadowDirty ||
+            !r.cached || r.signature != signature;
+    }
+    
+    /// Remembers the content of the tile after it has been drawn.
+    void markDrawn(Light light, ulong signature)
+    {
+        ShadowAtlasResident* r = &residents[findResident(light)];
+        r.signature = signature;
+        r.cached = light.shadowStatic;
+        light.shadowDirty = false;
+    }
+    
+   protected:
+    int findResident(Light light)
+    {
+        foreach(i; 0..numResidents)
+            if (residents[i].light is light)
+                return i;
+        return -1;
+    }
+    
+    void addResident(Light light, ShadowAtlasTile tile)
+    {
+        residents[numResidents] = ShadowAtlasResident(light, tile, 0, false, true, true);
+        numResidents++;
+    }
+    
+    void removeResident(uint index)
+    {
+        allocator.release(residents[index].tile);
+        numResidents--;
+        residents[index] = residents[numResidents];
+    }
+    
+    bool evictInvisible()
+    {
+        foreach(i; 0..numResidents)
+        {
+            if (!residents[i].visible)
+            {
+                removeResident(i);
+                return true;
+            }
+        }
+        return false;
+    }
+    
+    // Tile sizes must be sorted from largest to smallest, then they always fit
+    void repack(uint[] tileSizes)
+    {
+        numResidents = 0;
+        allocator.occupied = 0;
+        foreach(rank, tileSize; tileSizes)
+        {
+            ShadowAtlasTile tile;
+            allocator.allocate(tileSize, tile);
+            addResident(lights[rank], tile);
         }
     }
 }

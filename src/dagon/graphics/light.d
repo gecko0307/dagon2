@@ -121,6 +121,24 @@ class Light: Entity
      * Used by point and area lights, managed by `ShadowAtlas`.
      */
     ShadowAtlasTile shadowTile;
+    
+    /**
+     * If `true`, the shadow map of a point or area light is cached and redrawn
+     * only when the light, its tile or a shadow caster inside its volume changes.
+     */
+    bool shadowStatic;
+    
+    /// Requests a redraw of the cached shadow map.
+    bool shadowDirty;
+    
+    /**
+     * Call this after changes that can't be detected automatically,
+     * such as editing vertices of a mesh.
+     */
+    void invalidateShadow()
+    {
+        shadowDirty = true;
+    }
 
     /// The shadow map object for this light (if enabled).
     protected ShadowMap _shadowMap;

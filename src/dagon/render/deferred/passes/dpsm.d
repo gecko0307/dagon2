@@ -33,6 +33,7 @@ import dlib.core.ownership;
 import dlib.math.vector;
 import dlib.math.matrix;
 import dlib.math.utils;
+import dlib.container.array;
 import dlib.geometry.aabb;
 import dlib.image.color;
 
@@ -45,6 +46,7 @@ import dagon.graphics.state;
 import dagon.graphics.entity;
 import dagon.graphics.material;
 import dagon.graphics.mesh;
+import dagon.graphics.drawable;
 import dagon.graphics.light;
 import dagon.graphics.shadowatlas;
 import dagon.graphics.shader;
@@ -159,6 +161,35 @@ class DPSMShader: Shader
     }
 }
 
+/// A shadow caster, as seen in the current frame.
+struct ShadowCaster
+{
+    Entity entity;
+    
+    /// World space bounding box.
+    Vector3f boxMin;
+    Vector3f boxMax;
+    
+    /// Hash of the state that affects the shadow map.
+    ulong hash;
+    
+    /// Bounds or contents can't be determined, so it can't be cached.
+    bool unknown;
+}
+
+ulong hashBytes(T)(ulong hash, ref const T value)
+{
+    // FNV-1a
+    foreach(b; (cast(const(ubyte)*)&value)[0..T.sizeof])
+        hash = (hash ^ b) * 0x100000001b3UL;
+    return hash;
+}
+
+ulong hashValue(T)(ulong hash, T value)
+{
+    return hashBytes(hash, value);
+}
+
 class DPSMPass: RenderPass
 {
    protected:
@@ -166,6 +197,8 @@ class DPSMPass: RenderPass
     GBuffer gbuffer;
     DPSMShader dpsmShader;
     SDL_GPUDepthStencilTargetInfo shadowTargetInfo;
+    SDL_GPUGraphicsPipeline* clearPipeline;
+    Array!ShadowCaster casters;
     
    public:
     /// The atlas shared by all point and area lights.
@@ -249,8 +282,11 @@ class DPSMPass: RenderPass
         
         graphicsPipeline = SDL_CreateGPUGraphicsPipeline(gpu.device, &pipelineCreateInfo);
         
+        createClearPipeline();
+        
+        // Cached tiles must survive, dirty tiles are cleared one by one
         shadowTargetInfo.clear_depth = 1.0f;
-        shadowTargetInfo.load_op = SDL_GPU_LOADOP_CLEAR;
+        shadowTargetInfo.load_op = SDL_GPU_LOADOP_LOAD;
         shadowTargetInfo.store_op = SDL_GPU_STOREOP_STORE;
         shadowTargetInfo.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
         shadowTargetInfo.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
@@ -266,6 +302,9 @@ class DPSMPass: RenderPass
     
     ~this()
     {
+        casters.free();
+        if (clearPipeline)
+            SDL_ReleaseGPUGraphicsPipeline(gpu.device, clearPipeline);
     }
     
     override void render(GraphicsState* state)
@@ -276,7 +315,30 @@ class DPSMPass: RenderPass
         atlas.update(state.scene.entities.data,
             view.viewMatrix, view.fov, view.aspectRatio);
         
+        atlas.numRedrawn = 0;
         if (atlas.numLights == 0)
+            return;
+        
+        collectCasters(state);
+        
+        // Find the tiles that have to be drawn
+        Light[ShadowAtlas.maxCandidates] dirty;
+        ulong[ShadowAtlas.maxCandidates] signatures;
+        uint numDirty = 0;
+        foreach(light; atlas.lights[0..atlas.numLights])
+        {
+            bool cacheable = true;
+            ulong signature = lightSignature(light, cacheable);
+            if (!cacheable || atlas.needsRedraw(light, signature))
+            {
+                dirty[numDirty] = light;
+                signatures[numDirty] = signature;
+                numDirty++;
+            }
+        }
+        
+        atlas.numRedrawn = numDirty;
+        if (numDirty == 0)
             return;
         
         shadowTargetInfo.texture = atlas.depthTexture;
@@ -290,7 +352,7 @@ class DPSMPass: RenderPass
             debug SDL_PushGPUDebugGroup(renderer.commandBuffer, "DPSM");
             beginPass();
             
-            foreach(light; atlas.lights[0..atlas.numLights])
+            foreach(light; dirty[0..numDirty])
             {
                 ShadowAtlasTile tile = light.shadowTile;
                 SDL_GPUViewport viewport = SDL_GPUViewport(tile.x, tile.y, tile.size, tile.size, 0.0f, 1.0f);
@@ -298,40 +360,120 @@ class DPSMPass: RenderPass
                 SDL_SetGPUViewport(renderPass, &viewport);
                 SDL_SetGPUScissor(renderPass, &scissor);
                 
+                // Clear only this tile
+                SDL_BindGPUGraphicsPipeline(renderPass, clearPipeline);
+                drawPrimitives(3, 1, 0, 0);
+                SDL_BindGPUGraphicsPipeline(renderPass, graphicsPipeline);
+                
                 state.light = light;
                 
-                foreach(entity; state.scene.entities)
+                foreach(ref caster; casters.data)
                 {
-                    if (entity.visible &&
-                        entity.castShadow &&
-                        entity.layer == EntityLayer.Scene &&
-                        entity.type == EntityType.Default &&
-                        entity.drawable &&
-                        affectsHemisphere(entity, light, dpsmShader.paraboloidDirection))
-                    {
-                        state.entity = entity;
-                        if (entity.material)
-                            state.material = entity.material;
-                        else
-                            state.material = renderer.defaultMaterial;
-                        dpsmShader.bindParameters(state);
-                        entity.drawable.render(state);
-                    }
+                    if (!affectsHemisphere(caster, light, dpsmShader.paraboloidDirection))
+                        continue;
+                    
+                    Entity entity = caster.entity;
+                    state.entity = entity;
+                    if (entity.material)
+                        state.material = entity.material;
+                    else
+                        state.material = renderer.defaultMaterial;
+                    dpsmShader.bindParameters(state);
+                    entity.drawable.render(state);
                 }
             }
             
             endPass();
             debug SDL_PopGPUDebugGroup(renderer.commandBuffer);
         }
+        
+        foreach(i; 0..numDirty)
+            atlas.markDrawn(dirty[i], signatures[i]);
     }
     
    protected:
-    // Culls shadow casters by the light volume sphere and the hemisphere
-    bool affectsHemisphere(Entity entity, Light light, float direction)
+    // A triangle that covers the current viewport and writes the far depth
+    void createClearPipeline()
     {
-        Mesh mesh = cast(Mesh)entity.drawable;
+        ShaderModule vertexModule = New!ShaderModule(gpu, this);
+        vertexModule.create("ShadowClear.vert.glsl", "data/__internal/shaders/ShadowClear/ShadowClear.vert.glsl",
+            ShaderSourceType.File, ShaderLanguage.GLSL, PipelineStage.Vertex);
+        
+        ShaderModule fragmentModule = New!ShaderModule(gpu, this);
+        fragmentModule.create("ShadowClear.frag.glsl", "data/__internal/shaders/ShadowClear/ShadowClear.frag.glsl",
+            ShaderSourceType.File, ShaderLanguage.GLSL, PipelineStage.Fragment);
+        
+        if (!vertexModule.valid || !fragmentModule.valid)
+        {
+            exitWithError("Failed to create the shadow clear shader");
+        }
+        
+        SDL_GPUGraphicsPipelineCreateInfo info;
+        info.vertex_shader = vertexModule.shader;
+        info.fragment_shader = fragmentModule.shader;
+        info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+        info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+        info.target_info.has_depth_stencil_target = true;
+        info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+        info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+        info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_ALWAYS;
+        info.depth_stencil_state.enable_depth_test = true;
+        info.depth_stencil_state.enable_depth_write = true;
+        clearPipeline = SDL_CreateGPUGraphicsPipeline(gpu.device, &info);
+    }
+    
+    void collectCasters(GraphicsState* state)
+    {
+        casters.removeBack(cast(uint)casters.length);
+        
+        foreach(entity; state.scene.entities)
+        {
+            if (!(entity.visible &&
+                entity.castShadow &&
+                entity.layer == EntityLayer.Scene &&
+                entity.type == EntityType.Default &&
+                entity.drawable))
+                continue;
+            
+            ShadowCaster caster;
+            caster.entity = entity;
+            caster.boxMin = Vector3f(float.max, float.max, float.max);
+            caster.boxMax = Vector3f(-float.max, -float.max, -float.max);
+            caster.hash = hashValue(0xcbf29ce484222325UL, cast(void*)entity);
+            Matrix4x4f modelMatrix = entity.modelMatrix;
+            caster.hash = hashBytes(caster.hash, modelMatrix);
+            caster.hash = hashValue(caster.hash, entity.opacity);
+            caster.hash = hashMaterial(caster.hash, entity.material);
+            inspectDrawable(entity.drawable, modelMatrix, caster);
+            casters.insertBack(caster);
+        }
+    }
+    
+    // Accumulates bounds and state of a drawable
+    void inspectDrawable(Drawable drawable, Matrix4x4f modelMatrix, ref ShadowCaster caster)
+    {
+        if (auto group = cast(DrawableGroup)drawable)
+        {
+            foreach(child; group.drawables.data)
+                inspectDrawable(child, modelMatrix, caster);
+            return;
+        }
+        
+        Mesh mesh = cast(Mesh)drawable;
         if (mesh is null)
-            return true;
+        {
+            caster.unknown = true;
+            return;
+        }
+        
+        caster.hash = hashValue(caster.hash, cast(void*)mesh);
+        caster.hash = hashValue(caster.hash, mesh.canRender);
+        caster.hash = hashMaterial(caster.hash, mesh.material);
+        foreach(ref fg; mesh.facegroups)
+        {
+            caster.hash = hashValue(caster.hash, fg.visible);
+            caster.hash = hashMaterial(caster.hash, fg.material);
+        }
         
         // Procedural shapes don't compute their bounding box, so it may be
         // zero or NaN here
@@ -339,42 +481,95 @@ class DPSMPass: RenderPass
         if (!(size.x > 0.0f || size.y > 0.0f || size.z > 0.0f))
         {
             if (mesh.vertices.length == 0)
-                return true;
+            {
+                caster.unknown = true;
+                return;
+            }
             mesh.calcBoundingBox();
         }
         
-        Vector3f boxMin = Vector3f(float.max, float.max, float.max);
-        Vector3f boxMax = Vector3f(-float.max, -float.max, -float.max);
         foreach(corner; 0..8)
         {
             Vector3f p = mesh.boundingBox.center;
             p.x += (corner & 1)? mesh.boundingBox.size.x : -mesh.boundingBox.size.x;
             p.y += (corner & 2)? mesh.boundingBox.size.y : -mesh.boundingBox.size.y;
             p.z += (corner & 4)? mesh.boundingBox.size.z : -mesh.boundingBox.size.z;
-            p = p * entity.modelMatrix;
+            p = p * modelMatrix;
             foreach(k; 0..3)
             {
-                if (p[k] < boxMin[k]) boxMin[k] = p[k];
-                if (p[k] > boxMax[k]) boxMax[k] = p[k];
+                if (p[k] < caster.boxMin[k]) caster.boxMin[k] = p[k];
+                if (p[k] > caster.boxMax[k]) caster.boxMax[k] = p[k];
             }
         }
+    }
+    
+    // Only the material properties that the shadow shader uses
+    ulong hashMaterial(ulong hash, Material material)
+    {
+        if (material is null)
+            return hashValue(hash, cast(void*)null);
+        
+        hash = hashValue(hash, cast(void*)material);
+        hash = hashValue(hash, cast(void*)material.baseColorTexture);
+        hash = hashValue(hash, material.baseColor.a);
+        hash = hashValue(hash, material.opacity);
+        return hashValue(hash, material.alphaClipThreshold);
+    }
+    
+    bool affectsVolume(ref ShadowCaster caster, Light light)
+    {
+        if (caster.unknown)
+            return true;
         
         Vector3f center = light.positionWorld;
         float r = light.volumeRadius;
         float distanceSquared = 0.0f;
         foreach(k; 0..3)
         {
-            float d = max2(max2(boxMin[k] - center[k], center[k] - boxMax[k]), 0.0f);
+            float d = max2(max2(caster.boxMin[k] - center[k], center[k] - caster.boxMax[k]), 0.0f);
             distanceSquared += d * d;
         }
-        if (distanceSquared > r * r)
+        return distanceSquared <= r * r;
+    }
+    
+    // Culls shadow casters by the light volume sphere and the hemisphere
+    bool affectsHemisphere(ref ShadowCaster caster, Light light, float direction)
+    {
+        if (caster.unknown)
+            return true;
+        
+        if (!affectsVolume(caster, light))
             return false;
         
         // A small margin covers the padding around the paraboloid
-        float margin = r * 0.05f;
+        float center = light.positionWorld.y;
+        float margin = light.volumeRadius * 0.05f;
         if (direction > 0.0f)
-            return boxMax.y >= center.y - margin;
+            return caster.boxMax.y >= center - margin;
         else
-            return boxMin.y <= center.y + margin;
+            return caster.boxMin.y <= center + margin;
+    }
+    
+    // Hash of everything that determines the content of the light's tile
+    ulong lightSignature(Light light, ref bool cacheable)
+    {
+        Vector3f position = light.positionWorld;
+        ulong hash = hashBytes(0xcbf29ce484222325UL, position);
+        hash = hashValue(hash, light.volumeRadius);
+        hash = hashBytes(hash, light.shadowTile);
+        
+        if (!light.shadowStatic)
+            return hash;
+        
+        foreach(ref caster; casters.data)
+        {
+            if (affectsVolume(caster, light))
+            {
+                hash = hashValue(hash, caster.hash);
+                if (caster.unknown)
+                    cacheable = false;
+            }
+        }
+        return hash;
     }
 }
