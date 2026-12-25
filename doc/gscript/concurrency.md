@@ -1,8 +1,8 @@
 # GScript3 Concurrency Model
 
-GScript3 implements a hybrid multitasking model that combines both cooperative and preemptive approaches.
+The terms "concurrency", "multitasking" and "multithreading" describe the same feature of GScript. It means that the virtual machine can execute more than one script in parallel.
 
-Multitasking means that the virtual machine can execute more than one script in parallel.
+GScript3 implements a hybrid multitasking model that combines both cooperative and preemptive approaches.
 
 The multitasking is preemptive in the sense that the machine constantly switches between threads, creating the illusion of simultaneous execution—much like a process scheduler in an operating system.
 
