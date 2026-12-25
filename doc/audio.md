@@ -3,6 +3,7 @@
 Dagon provides an audio playback extension, `dagon2:audio`. It is based on a [fork](https://github.com/gecko0307/soloud) of SoLoud, a lightweight sound engine for games written in C++.
 
 The fork adds the following features:
+
 - SDL3 backend based on the reworked [PR #402](https://github.com/jarikomppa/soloud/pull/402)
 - DirectSound backend
 - New build process using CMake 3
