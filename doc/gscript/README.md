@@ -1,4 +1,4 @@
-# GScript Overview
+# GScript
 
 GScript (Green Script) is a concurrent dynamically-typed scripting language for D aimed at easy embedding and extending. Dagon 2 includes GScript3 virtual machine as part of the `BaseGame` class.
 
