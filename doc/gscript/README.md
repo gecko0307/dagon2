@@ -161,4 +161,69 @@ override void onKeyDown(int key)
 
 ## Exposing D Functions to Scripts
 
-TODO
+Scripts can execute native code. You can expose both native free functions and native delegates to scripts. On the script side, any type of callback can be a free function or an object method.
+
+### Free Functions
+
+Free functions should have the following signature:
+
+```d
+GsDynamic foo(void* userdata, GsDynamic[] args)
+{
+    if (args.length < 2)
+        return gsNull();
+    
+    // args[0] is the object on which the function is called (null for free functions)
+    
+    int value = cast(int)args[1].asNumber;
+    // do something with the value...
+    
+    return gsNull();
+}
+```
+
+Free function exposing:
+
+```
+game.gscript.expose("foo", &foo);
+```
+
+Calling on the script side:
+
+```
+foo(10);
+```
+
+### Delegates
+
+Delegates (class methods) should have the following signature:
+
+```d
+class Something
+{
+    GsDynamic foo(GsDynamic[] args)
+    {
+        if (args.length < 2)
+            return gsNull();
+        
+        // args[0] is again the object on which the function is called
+        
+        int value = cast(int)args[1].asNumber;
+        // do something with the value...
+        
+        return gsNull();
+    }
+}
+```
+
+Delegate exposing (inside the class instance):
+
+```
+game.gscript.expose("foo", &foo);
+```
+
+To expose a function or a delegate as an object method, use `exposeMethod`:
+
+```
+game.gscript.exposeMethod(obj, "foo", &foo);
+```

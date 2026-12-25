@@ -49,9 +49,10 @@ enum GsDynamicType: uint
     Object = 4,
     NativeMethod = 5,
     NativeFunction = 6,
-    Error = 7,
-    Function = 8,
-    Vector = 9
+    NativeDelegate = 7,
+    Error = 8,
+    Function = 9,
+    Vector = 10
 }
 
 /// The name of a type, as shown in error messages.
@@ -66,6 +67,7 @@ string gsTypeName(uint type)
         case GsDynamicType.Object: return "Object";
         case GsDynamicType.NativeMethod: return "NativeMethod";
         case GsDynamicType.NativeFunction: return "NativeFunction";
+        case GsDynamicType.NativeDelegate: return "NativeDelegate";
         case GsDynamicType.Error: return "Error";
         case GsDynamicType.Function: return "Function";
         case GsDynamicType.Vector: return "Vector";
@@ -93,8 +95,11 @@ struct GsObject
     GsObjectKind kind;
 }
 
-/// A native function. `self` is the pointer that was bound to it (a native method), or null; args[0] is the object it is called on.
+/// A native function. `self` is the pointer that was bound to it, or null; args[0] is the object it is called on.
 alias GsNativeFn = GsDynamic function(void* self, GsDynamic[] args);
+
+/// A native delegate. args[0] is the object it is called on.
+alias GsNativeDlg = GsDynamic delegate(GsDynamic[] args);
 
 struct GsNativeBinding
 {
@@ -187,6 +192,7 @@ struct GsDynamic
         GsVector asVector;
         GsObject* asObject;
         GsNativeBinding* asNative;
+        GsNativeDlg asNativeDelegate;
         GsDynamic[] asArray;
         string asString;
     }
@@ -251,7 +257,16 @@ GsDynamic gsVectorValue(GsVector vec)
     return v;
 }
 
-/// A native method: a function bound to a pointer.
+/// A native delegate.
+GsDynamic gsNativeDelegate(GsNativeDlg dlg)
+{
+    GsDynamic v = gsNull();
+    v.asNativeDelegate = dlg;
+    v.type = GsDynamicType.NativeDelegate;
+    return v;
+}
+
+///
 GsDynamic gsNativeMethod(GsNativeBinding* b)
 {
     GsDynamic v = gsNull();
@@ -260,7 +275,7 @@ GsDynamic gsNativeMethod(GsNativeBinding* b)
     return v;
 }
 
-/// A native function: no bound pointer.
+/// A native function binding.
 GsDynamic gsNativeFunction(GsNativeBinding* b)
 {
     GsDynamic v = gsNull();
@@ -284,6 +299,13 @@ bool gsNativeEqual(GsNativeBinding* a, GsNativeBinding* b)
     if (a is null || b is null)
         return false;
     return a.fn is b.fn && a.self is b.self;
+}
+
+bool gsNativeDlgEqual(GsNativeDlg a, GsNativeDlg b)
+{
+    if (a is b)
+        return true;
+    return false;
 }
 
 // Text

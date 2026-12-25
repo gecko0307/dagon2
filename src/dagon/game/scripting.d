@@ -82,14 +82,14 @@ class GScriptEngine: EventListener
         
         // Initialize VM
         vm = gsVmCreate();
-        bindFunc("log", &vmLog, this);
-        bindFunc("logDebug", &vmLogDebug, this);
-        bindFunc("logInfo", &vmLogInfo, this);
-        bindFunc("logWarning", &vmLogWarning, this);
-        bindFunc("logError", &vmLogError, this);
-        bindFunc("logFatalError", &vmLogError, this);
-        bindFunc("queueUserEvent", &vmQueueUserEvent, this);
-        bindFunc("send", &vmSend, this);
+        expose("log", &vmLog, cast(void*)this);
+        expose("logDebug", &vmLogDebug, cast(void*)this);
+        expose("logInfo", &vmLogInfo, cast(void*)this);
+        expose("logWarning", &vmLogWarning, cast(void*)this);
+        expose("logError", &vmLogError, cast(void*)this);
+        expose("logFatalError", &vmLogError, cast(void*)this);
+        expose("queueUserEvent", &vmQueueUserEvent, cast(void*)this);
+        expose("send", &vmSend, cast(void*)this);
     }
     
     ~this()
@@ -215,7 +215,7 @@ class GScriptEngine: EventListener
         return false;
     }
     
-    ///
+    /// Creates a global script object under a given name.
     GsObject* createGlobalObject(string name)
     {
         GsObject* obj = vm.createObject();
@@ -223,17 +223,35 @@ class GScriptEngine: EventListener
         return obj;
     }
     
-    ///
-    GsDynamic bindFunc(string name, GsNativeFn fn)
+    /// Exposes a D function to scripts.
+    GsDynamic expose(string name, GsNativeFn fn, void* userdata = null)
     {
-        return bindFunc(name, fn, null);
+        auto value = gsNativeFunction(gsBind(&globalScriptArena, fn, userdata));
+        vm.set(name, value);
+        return value;
     }
     
-    ///
-    GsDynamic bindFunc(string name, GsNativeFn fn, Object self)
+    /// Exposes a D delegate to scripts.
+    GsDynamic expose(string name, GsNativeDlg dlg)
     {
-        auto value = gsNativeFunction(gsBind(&globalScriptArena, fn, cast(void*)self));
+        auto value = gsNativeDelegate(dlg);
         vm.set(name, value);
+        return value;
+    }
+    
+    /// Exposes a D function to scripts as an object method.
+    GsDynamic exposeMethod(GsObject* obj, string name, GsNativeFn fn, void* userdata = null)
+    {
+        auto value = gsNativeFunction(gsBind(&globalScriptArena, fn, userdata));
+        gsObjSet(obj, name, value);
+        return value;
+    }
+    
+    /// Exposes a D delegate to scripts as an object method.
+    GsDynamic exposeMethod(GsObject* obj, string name, GsNativeDlg dlg)
+    {
+        auto value = gsNativeDelegate(dlg);
+        gsObjSet(obj, name, value);
         return value;
     }
     
@@ -247,9 +265,9 @@ class GScriptEngine: EventListener
 
 
 /// Built-in VM log function. Exposed to scripts as `log`.
-GsDynamic vmLog(void* self, GsDynamic[] args)
+GsDynamic vmLog(void* userdata, GsDynamic[] args)
 {
-    GScriptEngine gse = cast(GScriptEngine)self;
+    GScriptEngine gse = cast(GScriptEngine)userdata;
     if (gse is null)
         return GsDynamic();
     auto logLevel = cast(LogLevel)cast(uint)args[1].asNumber;
@@ -259,9 +277,9 @@ GsDynamic vmLog(void* self, GsDynamic[] args)
 }
 
 /// Built-in VM log function. Exposed to scripts as `logDebug`.
-GsDynamic vmLogDebug(void* self, GsDynamic[] args)
+GsDynamic vmLogDebug(void* userdata, GsDynamic[] args)
 {
-    GScriptEngine gse = cast(GScriptEngine)self;
+    GScriptEngine gse = cast(GScriptEngine)userdata;
     if (gse is null)
         return GsDynamic();
     auto message = gse.toTempString(args[1]);
@@ -270,9 +288,9 @@ GsDynamic vmLogDebug(void* self, GsDynamic[] args)
 }
 
 /// Built-in VM log function. Exposed to scripts as `logInfo`.
-GsDynamic vmLogInfo(void* self, GsDynamic[] args)
+GsDynamic vmLogInfo(void* userdata, GsDynamic[] args)
 {
-    GScriptEngine gse = cast(GScriptEngine)self;
+    GScriptEngine gse = cast(GScriptEngine)userdata;
     if (gse is null)
         return GsDynamic();
     auto message = gse.toTempString(args[1]);
@@ -281,9 +299,9 @@ GsDynamic vmLogInfo(void* self, GsDynamic[] args)
 }
 
 /// Built-in VM log function. Exposed to scripts as `logWarning`.
-GsDynamic vmLogWarning(void* self, GsDynamic[] args)
+GsDynamic vmLogWarning(void* userdata, GsDynamic[] args)
 {
-    GScriptEngine gse = cast(GScriptEngine)self;
+    GScriptEngine gse = cast(GScriptEngine)userdata;
     if (gse is null)
         return GsDynamic();
     auto message = gse.toTempString(args[1]);
@@ -292,9 +310,9 @@ GsDynamic vmLogWarning(void* self, GsDynamic[] args)
 }
 
 /// Built-in VM log function. Exposed to scripts as `logError`.
-GsDynamic vmLogError(void* self, GsDynamic[] args)
+GsDynamic vmLogError(void* userdata, GsDynamic[] args)
 {
-    GScriptEngine gse = cast(GScriptEngine)self;
+    GScriptEngine gse = cast(GScriptEngine)userdata;
     if (gse is null)
         return GsDynamic();
     auto message = gse.toTempString(args[1]);
@@ -303,9 +321,9 @@ GsDynamic vmLogError(void* self, GsDynamic[] args)
 }
 
 /// Built-in VM log function. Exposed to scripts as `logFatalError`.
-GsDynamic vmLogFatalError(void* self, GsDynamic[] args)
+GsDynamic vmLogFatalError(void* userdata, GsDynamic[] args)
 {
-    GScriptEngine gse = cast(GScriptEngine)self;
+    GScriptEngine gse = cast(GScriptEngine)userdata;
     if (gse is null)
         return GsDynamic();
     auto message = gse.toTempString(args[1]);
@@ -314,9 +332,9 @@ GsDynamic vmLogFatalError(void* self, GsDynamic[] args)
 }
 
 /// Built-in VM user event function. Exposed to scripts as `queueUserEvent`.
-GsDynamic vmQueueUserEvent(void* self, GsDynamic[] args)
+GsDynamic vmQueueUserEvent(void* userdata, GsDynamic[] args)
 {
-    GScriptEngine gse = cast(GScriptEngine)self;
+    GScriptEngine gse = cast(GScriptEngine)userdata;
     if (gse is null)
         return GsDynamic();
     int code = cast(int)args[1].asNumber;
@@ -325,9 +343,9 @@ GsDynamic vmQueueUserEvent(void* self, GsDynamic[] args)
 }
 
 /// Built-in VM message send function. Exposed to scripts as `send`.
-GsDynamic vmSend(void* self, GsDynamic[] args)
+GsDynamic vmSend(void* userdata, GsDynamic[] args)
 {
-    GScriptEngine gse = cast(GScriptEngine)self;
+    GScriptEngine gse = cast(GScriptEngine)userdata;
     if (gse is null)
         return GsDynamic();
     auto recipient = args[1].asString;

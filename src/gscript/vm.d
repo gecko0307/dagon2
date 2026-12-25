@@ -600,8 +600,10 @@ bool gsEquals(GsDynamic a, GsDynamic b, int depth = 0)
     if (a.type == GsDynamicType.Vector && b.type == GsDynamicType.Vector)
         return a.asVector.x == b.asVector.x && a.asVector.y == b.asVector.y &&
                a.asVector.z == b.asVector.z && a.asVector.w == b.asVector.w;
-    if ((a.type == GsDynamicType.NativeMethod && b.type == GsDynamicType.NativeMethod) ||
-        (a.type == GsDynamicType.NativeFunction && b.type == GsDynamicType.NativeFunction))
+    if (a.type == GsDynamicType.NativeDelegate && b.type == GsDynamicType.NativeDelegate)
+        return gsNativeDlgEqual(a.asNativeDelegate, b.asNativeDelegate);
+    if ((a.type == GsDynamicType.NativeFunction && b.type == GsDynamicType.NativeFunction) ||
+        (a.type == GsDynamicType.NativeMethod && b.type == GsDynamicType.NativeMethod))
         return gsNativeEqual(a.asNative, b.asNative);
     return false;
 }
@@ -1079,10 +1081,9 @@ struct GsVirtualMachine
             return;
         }
 
-        GsNativeBinding* binding = func.asNative;
-        if (binding is null)
+        if (func.asNative is null && func.asNativeDelegate is null)
         {
-            fatality("Attempting to call an unbound native function");
+            fatality("Attempting to call an unbound native function or delegate");
             return;
         }
 
@@ -1123,8 +1124,13 @@ struct GsVirtualMachine
 
         GsDynamic result = gsNull();
         if (!failed)
-            result = binding.fn(binding.self, tr.callFrame.parameters[0 .. numParams]);
-
+        {
+            if (func.type == GsDynamicType.NativeFunction || func.type == GsDynamicType.NativeMethod)
+                result = func.asNative.fn(func.asNative.self, tr.callFrame.parameters[0..numParams]);
+            else if (func.type == GsDynamicType.NativeDelegate)
+                result = func.asNativeDelegate(tr.callFrame.parameters[0..numParams]);
+        }
+        
         tr.cp--;
         tr.callFrame = tr.frameAt(tr.cp);
         if (!failed)
@@ -1501,7 +1507,8 @@ struct GsVirtualMachine
                         GsDynamic func = tr.pop();
 
                         if (func.type == GsDynamicType.NativeMethod ||
-                            func.type == GsDynamicType.NativeFunction)
+                            func.type == GsDynamicType.NativeFunction ||
+                            func.type == GsDynamicType.NativeDelegate)
                         {
                             callNative(tr, func, numParams);
                         }
