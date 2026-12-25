@@ -1,6 +1,8 @@
 # GScript
 
-GScript (Green Script) is a concurrent dynamically-typed scripting language for D aimed at easy embedding and extending. Dagon 2 includes GScript3 virtual machine as part of the `BaseGame` class.
+Scripting allows applications to execute non-hardcoded logic that can be modified and extended without accessing the source code and recompiling it. Dagon, however, is not a script-controlled framework, in contrast to many other game engines. Games are mainly programmed in D, and scripting facility exists only as a mean to expose a part of the logic to the user. For example, to allow mods and extensions.
+
+Dagon uses [GScript3](https://github.com/gecko0307/gscript3) as a scripting language, providing its compiler and virtual machine as part of the `GScriptEngine` class.
 
 ## Why GScript?
 
@@ -88,41 +90,6 @@ if io.fileExists(filename)
     io.writeln("Day: ", t.day);
     io.writeln("Time: ", t.hour, ":", t.minute, ":", t.second);
 }
-```
-
-Threads:
-
-```
-const obj = {
-    test: func(self, init)
-    {
-        self.i = init;
-        
-        self.i += 1;
-        yield self.i;
-        
-        self.i += 2;
-        yield self.i;
-        
-        self.i += 3;
-        return self.i;
-    }
-};
-
-const thread = spawn(obj, 5) obj.test;
-
-while(thread.running)
-{
-    print sync thread; // sync takes yielded value and pauses the thread
-    thread.foo = "test";
-    thread.resume();
-}
-
-print thread.foo; // "test"
-thread.release();
-
-print global.numThreads;
-print global.numActiveThreads;
 ```
 
 ## Basic Usage in Dagon
