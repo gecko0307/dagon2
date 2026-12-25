@@ -8,6 +8,8 @@ The multitasking is preemptive in the sense that the machine constantly switches
 
 The multitasking is cooperative in that each thread can voluntarily suspend its own execution using the `yield` statement, returning control to the calling code. Consequently, threads in GScript3 also function as coroutines: they are re-entrant and can return values multiple times.
 
+> **Note:** multithreading is a powerful but dangerous tool. It is easy to make mistakes when using threads carelessly.
+
 ## Synchronization
 
 In a multithreaded program, synchronization is necessary to prevent data races—situations where the outcome of an algorithm depends on the execution order of concurrent operations. Threads must synchronize at specific points; the language provides two primary primitives for this purpose: `await` and `sync`.
