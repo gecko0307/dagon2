@@ -26,59 +26,36 @@ GScript3 is a curly-bracket language heavily influenced by JavaScript, but it pr
 
 ## Basic Usage
 
-Scripts are compiled and executed with `BaseGame` class methods:
-
-- `GScript compileScript(string path)` - compiles a script without running it. Returns a `GScript` object with bytecode that can be executed or serialized to a file. `path` is virtual.
-- `void runScript(ref GScript script)` - runs a script.
-
-Example:
-
 ```d
-GScript script = game.compileScript("scripts/hello.gs");
-game.runScript(script);
+GScript script = game.gscript.compile("scripts/test.gs");
+game.gscript.run(script);
 script.free(); // When it is not needed anymore
 ```
 
-## Script Methods and Events
+## Script Methods
 
-The idiomatic and recommended way to integrate script-based logic into a game is through inversion of control, via Dagon's event system. This can be achieved by registering event handlers in scripts. For example, the following code in GScript subscribes to key-press events:
+The idiomatic and recommended way to integrate script-based logic into a game is through inversion of control, by calling object methods registered in scripts. For example, the following code in GScript subscribes to key-press events:
 
 ```
-game.onKeyDown = func(key)
+world.onKeyDown = func(key)
 {
     logInfo(key);
 };
 ```
 
-To trigger such events, call `BaseGame.triggerScriptEvent` method:
+`world` object should be created on application side before running the script:
+
+```d
+GsObject* worldObj = game.gscript.createGlobalObject("world");
+```
+
+To trigger such events, use `call` method:
 
 ```d
 override void onKeyDown(int key)
 {
-    game.triggerScriptEvent("onKeyDown", gsNumber(key));
+    game.gscript.call(worldObj, "onKeyDown", gsNumber(key));
 }
-```
-
-`game` is Dagon's built-in global object, but you can add your own:
-
-```d
-GsObject* player = game.createGlobalScriptObject("player");
-gsObjSet(player, "name", gsString("John Doe"));
-```
-
-It will be available to scripts as a global object `player`:
-
-```
-player.init = func()
-{
-    logInfo(player.name); // prints "John Doe" to the log
-};
-```
-
-Then you can run `player.init` in the game:
-
-```
-game.callScriptMethod(player, "init");
 ```
 
 ## Exposing D Functions to Scripts

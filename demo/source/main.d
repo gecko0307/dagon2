@@ -102,11 +102,12 @@ class TestWorld: World
         auto ePlane = scene.addEntity();
         ePlane.drawable = New!ShapePlane(10, 10, 1, gpu, this);
         
-        GsObject* player = game.createGlobalScriptObject("player");
+        // Scripting system test
+        GsObject* player = game.gscript.createGlobalObject("player");
         gsObjSet(player, "name", gsString("John Doe"));
-        GScript script = game.compileScript("scripts/test.gs");
-        game.runScript(script);
-        game.callScriptMethod(player, "init");
+        GScript script = game.gscript.compile("scripts/test.gs");
+        game.gscript.run(script);
+        game.gscript.call(player, "init");
         script.free();
     }
     
@@ -119,12 +120,7 @@ class TestWorld: World
     }
     
     override void onPostUpdate(Time t) { }
-    
-    override void onKeyDown(int key)
-    {
-        //game.triggerScriptEvent("onKeyDown", gsNumber(key));
-    }
-    
+    override void onKeyDown(int key) { }
     override void onKeyUp(int key) { }
     override void onTextInput(dchar code) { }
     override void onMouseButtonDown(int button) { }

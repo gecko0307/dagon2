@@ -29,7 +29,8 @@ DEALINGS IN THE SOFTWARE.
  * The main entry point for Dagon's base functionality for building a game application.
  *
  * Description:
- * The `dagon.game` module publicly imports the core game modules.
+ * The `dagon.game` module publicly imports core framework modules
+ * that implement the game logic.
  *
  * Copyright: Timur Gafarov 2019-2026
  * License: $(LINK2 https://boost.org/LICENSE_1_0.txt, Boost License 1.0).
@@ -41,5 +42,6 @@ public
 {
     import dagon.game.basegame;
     import dagon.game.game;
+    import dagon.game.scripting;
     import dagon.game.world;
 }
