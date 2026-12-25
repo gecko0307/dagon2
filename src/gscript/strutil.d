@@ -23,7 +23,6 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 For more information, please refer to <https://unlicense.org>
 */
-
 module gscript.strutil;
 
 import core.stdc.stdlib;
@@ -39,8 +38,6 @@ import gscript.vec;
  * Strings here are slices (`string`, `const(char)[]`), not zero-terminated, except where cstr() says so.
  * Compare them with strEq(), not with ==.
  */
-
-// Characters
 
 bool charIsDigit(char c)
 {
@@ -99,8 +96,6 @@ int charHexValue(char c)
     return -1;
 }
 
-// Comparison and search
-
 bool strEq(const(char)[] a, const(char)[] b)
 {
     if (a.length != b.length)
@@ -158,8 +153,6 @@ string strTrim(string s)
         b--;
     return s[a .. b];
 }
-
-// UTF-8
 
 /// Writes the UTF-8 encoding of a code point to out (at most 4 bytes). Returns the number of bytes.
 size_t utf8Encode(uint cp, char* out_)
@@ -240,8 +233,6 @@ bool utf8Valid(const(char)[] s)
     }
     return true;
 }
-
-// String builder
 
 /**
  * Builds a string piece by piece. Set `buf.arena` to take the memory from an Arena (see Vec).
@@ -331,8 +322,6 @@ struct StrBuf
         buf.free();
     }
 }
-
-// Numbers to text
 
 private immutable double[23] pow10table = [
     1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
@@ -463,8 +452,6 @@ void formatDoubleG(StrBuf* b, double x, int precision)
         b.put(ds[0 .. nd]);
     }
 }
-
-// Text to numbers
 
 /// Parses an unsigned integer in the given base (2..16). The whole string must be digits.
 bool parseUlong(const(char)[] s, uint base, ulong* result)

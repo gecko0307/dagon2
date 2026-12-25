@@ -25,7 +25,6 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 */
-
 module gscript.sysutil;
 
 import std.stdio;
@@ -41,8 +40,6 @@ import gscript.strutil;
  * Everything that Phobos did in the original (std.stdio, std.file, std.path, std.datetime) is here.
  */
 
-// Console
-
 void gsWrite(const(char)[] s)
 {
     if (s.length > 0)
@@ -51,7 +48,7 @@ void gsWrite(const(char)[] s)
 
 void gsWriteChar(char c)
 {
-    write(&c, 1);
+    write(c);
 }
 
 void gsWriteLine(const(char)[] s)
@@ -85,8 +82,6 @@ string gsReadLine(Arena* arena)
     b.free();
     return result;
 }
-
-// Files
 
 version (Posix)
 {
@@ -206,8 +201,6 @@ else version (Windows)
     }
 }
 
-// Time
-
 /// Days since 1970-01-01 of a civil date (proleptic Gregorian).
 long gsDaysFromCivil(long y, long m, long d)
 {
@@ -264,8 +257,6 @@ bool gsFileMtime(Arena* arena, const(char)[] path, long* unixTime)
     *unixTime = cast(long)st.st_mtime;
     return true;
 }
-
-// Paths
 
 /// The directory part of a path, without the trailing slash ("" if there is none).
 string gsPathDir(string path)
