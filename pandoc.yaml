@@ -23,6 +23,7 @@ input-files:
   - doc/asset-format.md
   - doc/camera-controller.md
   - doc/physics.md
+  - doc/gscript/README.md
   - doc/audio.md
   - doc/video.md
 
