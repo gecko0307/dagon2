@@ -20,6 +20,7 @@
 * Cubemap prefiltering shader is based on the code by [Joey de Vries](https://learnopengl.com/)
 * Hammersley point set calculation is based on the radical inverse function by [Holger Dammertz](http://holger.dammertz.org/stuff/notes_HammersleyOnHemisphere.html)
 * AgX tonemapper is based on the code by [Don McCurdy](https://github.com/mrdoob), which in turn is based on Blender and Filament implementations
+* OpenXR binding is a fork of [OpenXR-D](https://github.com/infinityplusb/OpenXR-D) by infinityplusb
 
 ## Third-party libraries
 Dagon 2 uses the following libraries:
@@ -33,6 +34,7 @@ Dagon 2 uses the following libraries:
 * [libktx](https://github.com/KhronosGroup/KTX-Software)
 * [Jolt Physics](https://github.com/jrouwe/JoltPhysics) via [joltc](https://github.com/amerkoleci/joltc) wrapper
 * [Open Asset Import Library (Assimp)](https://github.com/assimp/assimp)
+* [OpenXR](https://www.khronos.org/openxr/)
 * [PhysFS](https://github.com/icculus/physfs)
 * [SoLoud](https://github.com/gecko0307/soloud)
 * [libVLC](https://images.videolan.org/vlc/libvlc.html)
