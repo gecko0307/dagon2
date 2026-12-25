@@ -345,10 +345,13 @@ void gsAppendValue(StrBuf* b, GsDynamic v)
             b.put("object");
             break;
         case GsDynamicType.NativeMethod:
-            b.put("delegate");
+            b.put("method");
             break;
         case GsDynamicType.NativeFunction:
             b.put("function");
+            break;
+        case GsDynamicType.NativeDelegate:
+            b.put("delegate");
             break;
         case GsDynamicType.Function:
             b.put("function");
