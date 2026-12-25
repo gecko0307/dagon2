@@ -24,6 +24,7 @@ input-files:
   - doc/camera-controller.md
   - doc/physics.md
   - doc/gscript/README.md
+  - doc/gscript/concurrency.md
   - doc/audio.md
   - doc/video.md
 
