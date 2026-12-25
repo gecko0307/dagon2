@@ -1,8 +1,8 @@
-# GScript3 Overview
+# GScript Overview
 
-GScript3 is a concurrent dynamically-typed scripting language for D aimed at easy embedding and extending. Dagon 2 includes GScript3 virtual machine as part of the `BaseGame` class.
+GScript (Green Script) is a concurrent dynamically-typed scripting language for D aimed at easy embedding and extending. Dagon 2 includes GScript3 virtual machine as part of the `BaseGame` class.
 
-## Why GScript3?
+## Why GScript?
 
 Most popular scripting engines are too cumbersome for embedding in languages other than C/C++. They also come with lots of architectural quirks, heavy runtimes and verbose APIs. GScript3 is designed to be:
 
@@ -23,6 +23,72 @@ GScript3 is a curly-bracket language heavily influenced by JavaScript, but it pr
 - Isolated arenas. By default threads allocate their dynamic data in isolated local heaps. Thread-local reference types (objects, arrays, dynamically constructed strings) are not allowed to escape outside the thread's context. Using `shared` keyword you can explicitly create data in the global heap to safely escape references. Escape checker disallows passing thread-local data to external functions, but this can be unsafely bypassed using `escape` keyword.
 - Error handling is done via an exception-like mechanism. Any thread can be terminated using `raise` keyword, yielding an arbitrary value, which is usually an error value, but can be anything; the semantics of raising is application-specific.
 - AST macros. Macro is a symbolic name for an abstract expression. It is inserted (expanded) to the AST at the point where it is referenced. This feature allows to define compile-time constants and parametrized expressions.
+
+## Examples
+
+"Hello, world":
+
+```
+print "Hello, World!";
+```
+
+Arrays:
+
+```
+let arr = [2, 10, "hello"];
+print arr.remove(1);
+print arr.removeBack();
+print arr.insert(2, 999);
+print arr.slice(0, 2);
+```
+
+Objects and prototypes:
+
+```
+let Obj = {
+    prop: "foo",
+    test: func(self)
+    {
+        print self.prop;
+    }
+};
+
+let ob = new Obj;
+
+Obj.prop = 10;   // property is changed in the prototype
+ob.test();       // prints 10 (inherited from prototype)
+
+ob.prop = 5;
+ob.test();       // prints 5 (ob now overrides prototype property)
+```
+
+Vectors:
+
+```
+const v = vector(3, 2, 1) + vector(1, 2, 3);
+print v;
+print normalize(v);
+```
+
+File I/O:
+
+```
+macro io = global.io;
+macro time = global.time;
+
+const filename = "dub.json";
+if io.fileExists(filename)
+{
+    const input = io.readFile(filename);
+    
+    const t = time.datetime(io.fileModificationTime(filename));
+    
+    io.writeln("Year: ", t.year);
+    io.writeln("Month: ", t.month);
+    io.writeln("Day: ", t.day);
+    io.writeln("Time: ", t.hour, ":", t.minute, ":", t.second);
+}
+```
 
 ## Basic Usage in Dagon
 
@@ -57,6 +123,10 @@ override void onKeyDown(int key)
     game.gscript.call(worldObj, "onKeyDown", gsNumber(key));
 }
 ```
+
+## Threads
+
+TODO
 
 ## Exposing D Functions to Scripts
 
