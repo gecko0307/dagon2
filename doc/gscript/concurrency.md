@@ -1,4 +1,4 @@
-# GScript3 Concurrency Model
+# GScript Concurrency Model
 
 The terms "concurrency", "multitasking" and "multithreading" describe the same feature of GScript: execution of more than one function in the same time.
 
@@ -23,7 +23,7 @@ The `yield` instruction always suspends the execution of the callee thread. The 
 
 A simple example of `await` is downloading files; it only needs progress reports:
 
-```
+```d
 const downloader = {
     run: func(self, files)
     {
@@ -55,7 +55,7 @@ loading.release();
 
 An example of `sync` is a buffered reader that allows to process data in batches:
 
-```
+```d
 const reader = {
     run: func(self, records, batchSize)
     {
@@ -103,7 +103,7 @@ reading.release();
 
 A usage example of channels is when a buyer and a seller haggling, where neither side is in charge:
 
-```
+```d
 const ch = global.channel();
 
 const buyer = spawn func

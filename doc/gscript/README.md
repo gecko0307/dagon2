@@ -30,13 +30,13 @@ GScript3 is a curly-bracket language heavily influenced by JavaScript, but it pr
 
 "Hello, world":
 
-```
+```d
 print "Hello, World!";
 ```
 
 Arrays:
 
-```
+```d
 let arr = [2, 10, "hello"];
 print arr.remove(1);
 print arr.removeBack();
@@ -46,7 +46,7 @@ print arr.slice(0, 2);
 
 Objects and prototypes:
 
-```
+```d
 let Obj = {
     prop: "foo",
     test: func(self)
@@ -66,7 +66,7 @@ ob.test();       // prints 5 (ob now overrides prototype property)
 
 Vectors:
 
-```
+```d
 const v = vector(3, 2, 1) + vector(1, 2, 3);
 print v;
 print normalize(v);
@@ -74,7 +74,7 @@ print normalize(v);
 
 File I/O:
 
-```
+```d
 macro io = global.io;
 macro time = global.time;
 
@@ -104,7 +104,7 @@ script.free(); // When it is not needed anymore
 
 The idiomatic and recommended way to integrate script-based logic into a game is through inversion of control, by calling object methods registered in scripts. For example, the following code in GScript subscribes to key-press events:
 
-```
+```d
 world.onKeyDown = func(key)
 {
     logInfo(key);
@@ -151,13 +151,13 @@ GsDynamic foo(void* userdata, GsDynamic[] args)
 
 Free function exposing:
 
-```
+```d
 game.gscript.expose("foo", &foo);
 ```
 
 Calling on the script side:
 
-```
+```d
 foo(10);
 ```
 
@@ -185,12 +185,12 @@ class Something
 
 Delegate exposing (inside the class instance):
 
-```
+```d
 game.gscript.expose("foo", &foo);
 ```
 
 To expose a function or a delegate as an object method, use `exposeMethod`:
 
-```
+```d
 game.gscript.exposeMethod(obj, "foo", &foo);
 ```
