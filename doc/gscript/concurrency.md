@@ -1,6 +1,6 @@
 # GScript3 Concurrency Model
 
-The terms "concurrency", "multitasking" and "multithreading" describe the same feature of GScript. It means that the virtual machine can execute more than one script in parallel.
+The terms "concurrency", "multitasking" and "multithreading" describe the same feature of GScript: execution of more than one script in the same time.
 
 GScript3 implements a hybrid multitasking model that combines both cooperative and preemptive approaches.
 
