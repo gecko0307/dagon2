@@ -62,7 +62,7 @@ If you like Dagon, support it on [Patreon](https://www.patreon.com/gecko0307) or
 * 2D/3D sound. Various audio formats support including WAV, MP3, OGG/Vorbis, FLAC. Stereo, 5.1, 7.1 support
 * Microservices and worker threads for running tasks in background, so that they don't block the main game loop
 * Asynchronous thread-safe messaging. Use the message broker built into the event system to communicate between threads and the main loop
-* Built-in [GScript3](https://github.com/gecko0307/gscript3) virtual machine and scripting API.
+* Built-in [GScript3](https://github.com/gecko0307/gscript3) virtual machine, compiler and scripting API.
 
 ## System Requirements
 

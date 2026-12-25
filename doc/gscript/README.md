@@ -90,6 +90,41 @@ if io.fileExists(filename)
 }
 ```
 
+Threads:
+
+```
+const obj = {
+    test: func(self, init)
+    {
+        self.i = init;
+        
+        self.i += 1;
+        yield self.i;
+        
+        self.i += 2;
+        yield self.i;
+        
+        self.i += 3;
+        return self.i;
+    }
+};
+
+const thread = spawn(obj, 5) obj.test;
+
+while(thread.running)
+{
+    print sync thread; // sync takes yielded value and pauses the thread
+    thread.foo = "test";
+    thread.resume();
+}
+
+print thread.foo; // "test"
+thread.release();
+
+print global.numThreads;
+print global.numActiveThreads;
+```
+
 ## Basic Usage in Dagon
 
 ```d
@@ -123,10 +158,6 @@ override void onKeyDown(int key)
     game.gscript.call(worldObj, "onKeyDown", gsNumber(key));
 }
 ```
-
-## Threads
-
-TODO
 
 ## Exposing D Functions to Scripts
 
