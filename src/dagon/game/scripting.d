@@ -38,6 +38,7 @@ import dagon.core.vfs;
 
 public import gscript;
 
+///
 struct GScript
 {
     Arena codeArena;
@@ -50,6 +51,7 @@ struct GScript
     }
 }
 
+///
 struct GScriptLibrary
 {
     GsLibrary* lib;
@@ -262,7 +264,6 @@ class GScriptEngine: EventListener
         tempScriptArena.reset();
     }
 }
-
 
 /// Built-in VM log function. Exposed to scripts as `log`.
 GsDynamic vmLog(void* userdata, GsDynamic[] args)
