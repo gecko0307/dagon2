@@ -40,6 +40,7 @@ import gscript.dict;
 import gscript.strutil;
 import gscript.instructions;
 import gscript.dynamic;
+import gscript.filesystem;
 import gscript.math;
 import gscript.sysutil;
 import gscript.stdlib.builtins;
@@ -621,6 +622,7 @@ struct GsVirtualMachine
     StrDict!GsDynamic globals; // Built-in variables
     GsLibrary* mainLibrary;
     Arena heap;
+    GsFileSystem fs; // Used by `lib` and `io`
     Vec!(GsThread*) threads;
     GsThread* mainThread;
     GsThread* currentThread;
@@ -2040,13 +2042,14 @@ GsVirtualMachine* gsVmCreate()
         outOfMemory();
     vm.base.kind = GsObjectKind.Vm;
     vm.heap.setBlockSize(10 * 1024);
+    vm.fs = gsHostFileSystem();
 
     vm.mainLibrary = gsNewLibrary(&vm.heap, "main");
 
     vm.globals.set("builtins", gsObject(&gsCreateBuiltins(&vm.heap).base));
     vm.globals.set("lib", gsObject(&gsCreateLibrarian(vm).base));
     vm.globals.set("string", gsObject(&gsCreateStr(&vm.heap).base));
-    vm.globals.set("io", gsObject(&gsCreateIO(&vm.heap).base));
+    vm.globals.set("io", gsObject(&gsCreateIO(vm).base));
     vm.globals.set("time", gsObject(&gsCreateTime(&vm.heap).base));
     vm.globals.set("channel", gsNativeMethod(gsBind(&vm.heap, &vmCreateChannel, vm)));
 

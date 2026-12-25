@@ -34,6 +34,7 @@ public
     import gscript.codegen;
     import gscript.compiler;
     import gscript.dynamic;
+    import gscript.filesystem;
     import gscript.instructions;
     import gscript.lexer;
     import gscript.parser;

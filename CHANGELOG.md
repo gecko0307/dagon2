@@ -55,7 +55,7 @@ Dagon 2.0.1 - TBD
 - **Physics**
   - Jolt Physics is now built-in as `dagon.jolt` package
 - **Scripting**
-  - Built-in [GScript3](https://github.com/gecko0307/gscript3) virtual machine and scripting API
+  - Built-in [GScript3](https://github.com/gecko0307/gscript3) virtual machine, compiler and a scripting API
 - **Extensions**
   - `dagon2:imgui`
     - ImGui integration now provides a built-in UI boilerplate class

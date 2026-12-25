@@ -27,8 +27,11 @@ DEALINGS IN THE SOFTWARE.
 
 module dagon.game.scripting;
 
+import std.path: isAbsolute, buildPath;
+
 import dlib.core.memory;
 import dlib.core.ownership;
+import dlib.core.stream;
 import dlib.filesystem.filesystem;
 
 import dagon.core.logger;
@@ -64,6 +67,69 @@ struct GScriptLibrary
     }
 }
 
+/**
+ * Makes a GScript file system backed by a VFS.
+ *
+ * Reading goes through the VFS. The VFS itself is read-only, so relative paths
+ * are written to its application data directory (as in `PersistentStorage`),
+ * or relative to the working directory if there is none.
+ */
+GsFileSystem gsVfsFileSystem(VirtualFileSystem vfs)
+{
+    return GsFileSystem(cast(void*)vfs, &vfsRead, &vfsWrite, &vfsExists, &vfsModificationTime);
+}
+
+private bool vfsRead(void* userdata, Arena* arena, const(char)[] path, string* contents)
+{
+    auto vfs = cast(VirtualFileSystem)userdata;
+    string filename = arena.store(path);
+    
+    FileStat s;
+    if (!vfs.stat(filename, s) || s.isDirectory)
+        return false;
+    
+    InputStream istrm = vfs.openForInput(filename);
+    if (istrm is null)
+        return false;
+    scope(exit) Delete(istrm);
+    
+    char[] data = arena.allocateString(cast(size_t)s.sizeInBytes);
+    if (data.length > 0 && !istrm.fillArray(data))
+        return false;
+    
+    *contents = cast(string)data;
+    return true;
+}
+
+private bool vfsWrite(void* userdata, Arena* arena, const(char)[] path, const(char)[] data)
+{
+    auto vfs = cast(VirtualFileSystem)userdata;
+    
+    if (vfs.appDataPath.length > 0 && !isAbsolute(path))
+    {
+        vfs.createAppDataDirectory();
+        path = buildPath(vfs.appDataPath, path);
+    }
+    
+    return gsHostFileSystem().write(null, arena, path, data);
+}
+
+private bool vfsExists(void* userdata, Arena* arena, const(char)[] path)
+{
+    auto vfs = cast(VirtualFileSystem)userdata;
+    return vfs.exists(arena.store(path));
+}
+
+private bool vfsModificationTime(void* userdata, Arena* arena, const(char)[] path, long* unixTime)
+{
+    auto vfs = cast(VirtualFileSystem)userdata;
+    FileStat s;
+    if (!vfs.stat(arena.store(path), s))
+        return false;
+    *unixTime = s.modificationTimestamp.toUnixTime();
+    return true;
+}
+
 class GScriptEngine: EventListener
 {
     /// Persistent global arena for storing script data.
@@ -75,8 +141,21 @@ class GScriptEngine: EventListener
     /// GScript3 virtual machine.
     GsVirtualMachine* vm;
     
-    /// Optional default VFS to load scripts.
-    VirtualFileSystem vfs;
+    /// Optional default VFS. Use the `vfs` property to access it.
+    private VirtualFileSystem _vfs;
+    
+    /// Optional default VFS for scripts and all files they access.
+    VirtualFileSystem vfs()
+    {
+        return _vfs;
+    }
+    
+    /// ditto
+    void vfs(VirtualFileSystem v)
+    {
+        _vfs = v;
+        vm.fs = v? gsVfsFileSystem(v) : gsHostFileSystem();
+    }
     
     this(EventManager eventManager, string[] args, Owner owner)
     {
@@ -129,7 +208,7 @@ class GScriptEngine: EventListener
                     char[] code = script.codeArena.allocateString(size);
                     istrm.fillArray(code);
                     Delete(istrm);
-                    if (!gsCompile(&script.codeArena, cast(string)code, path, &script.instructions))
+                    if (!gsCompile(&script.codeArena, cast(string)code, path, &script.instructions, gsVfsFileSystem(vfs)))
                     {
                         logError(path, ": script compilation failed");
                         script.free();
@@ -170,7 +249,7 @@ class GScriptEngine: EventListener
     {
         GScript script;
         script.codeArena.setBlockSize(64 * 1024);
-        if (!gsCompile(&script.codeArena, code, filename, &script.instructions))
+        if (!gsCompile(&script.codeArena, code, filename, &script.instructions, vm.fs))
         {
             logError(filename, ": script compilation failed");
             script.free();

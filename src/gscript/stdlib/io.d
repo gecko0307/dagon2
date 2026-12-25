@@ -35,16 +35,17 @@ import gscript.vm;
 import gscript.sysutil;
 
 /// The `io` object: console and file input/output.
-GsPlainObject* gsCreateIO(Arena* arena)
+GsPlainObject* gsCreateIO(GsVirtualMachine* vm)
 {
+    Arena* arena = &vm.heap;
     GsPlainObject* o = gsNewPlainObject(arena);
     gsSetNative(o, "write", &ioWrite, arena);
     gsSetNative(o, "writeln", &ioWriteln, arena);
     gsSetNative(o, "readln", &ioReadln, arena);
-    gsSetNative(o, "writeFile", &ioWriteFile, arena);
-    gsSetNative(o, "readFile", &ioReadFile, arena);
-    gsSetNative(o, "fileExists", &ioFileExists, arena);
-    gsSetNative(o, "fileModificationTime", &ioFileModificationTime, arena);
+    gsSetNative(o, "writeFile", &ioWriteFile, vm);
+    gsSetNative(o, "readFile", &ioReadFile, vm);
+    gsSetNative(o, "fileExists", &ioFileExists, vm);
+    gsSetNative(o, "fileModificationTime", &ioFileModificationTime, vm);
     return o;
 }
 
@@ -91,7 +92,8 @@ private GsDynamic ioReadln(void* self, GsDynamic[] args)
 
 private GsDynamic ioWriteFile(void* self, GsDynamic[] args)
 {
-    Arena* arena = cast(Arena*)self;
+    GsVirtualMachine* vm = cast(GsVirtualMachine*)self;
+    Arena* arena = &vm.heap;
     if (args.length < 3)
         return gsNumber(0);
 
@@ -101,14 +103,15 @@ private GsDynamic ioWriteFile(void* self, GsDynamic[] args)
     string filename = args[1].asString;
     string data = gsToString(arena, args[2]);
 
-    if (!gsWriteFile(arena, filename, data))
+    if (!vm.fs.write(vm.fs.userdata, arena, filename, data))
         return gsNumber(0);
     return gsNumber(1);
 }
 
 private GsDynamic ioReadFile(void* self, GsDynamic[] args)
 {
-    Arena* arena = cast(Arena*)self;
+    GsVirtualMachine* vm = cast(GsVirtualMachine*)self;
+    Arena* arena = &vm.heap;
     if (args.length < 2)
         return gsNumber(0);
 
@@ -117,7 +120,7 @@ private GsDynamic ioReadFile(void* self, GsDynamic[] args)
 
     string filename = args[1].asString;
     string data = "";
-    if (!gsReadFile(arena, filename, &data))
+    if (!vm.fs.read(vm.fs.userdata, arena, filename, &data))
     {
         gsWrite("Cannot read file ");
         gsWriteLine(filename);
@@ -128,19 +131,21 @@ private GsDynamic ioReadFile(void* self, GsDynamic[] args)
 
 private GsDynamic ioFileExists(void* self, GsDynamic[] args)
 {
-    Arena* arena = cast(Arena*)self;
+    GsVirtualMachine* vm = cast(GsVirtualMachine*)self;
+    Arena* arena = &vm.heap;
     if (args.length < 2)
         return gsNumber(0);
 
     if (args[1].type != GsDynamicType.String)
         return gsNumber(0);
 
-    return gsBool(gsFileExists(arena, args[1].asString));
+    return gsBool(vm.fs.exists(vm.fs.userdata, arena, args[1].asString));
 }
 
 private GsDynamic ioFileModificationTime(void* self, GsDynamic[] args)
 {
-    Arena* arena = cast(Arena*)self;
+    GsVirtualMachine* vm = cast(GsVirtualMachine*)self;
+    Arena* arena = &vm.heap;
     if (args.length < 2)
         return gsNumber(0);
 
@@ -148,7 +153,7 @@ private GsDynamic ioFileModificationTime(void* self, GsDynamic[] args)
         return gsNumber(0);
 
     long t;
-    if (!gsFileMtime(arena, args[1].asString, &t))
+    if (!vm.fs.modificationTime(vm.fs.userdata, arena, args[1].asString, &t))
         return gsNumber(0);
     return gsNumber(cast(double)t);
 }

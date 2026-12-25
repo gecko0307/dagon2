@@ -56,7 +56,7 @@ private GsDynamic libLoad(void* self, GsDynamic[] args)
     string libFilename = vm.heap.store(args[1].asString);
 
     string code;
-    if (!gsReadFile(&vm.heap, libFilename, &code))
+    if (!vm.fs.read(vm.fs.userdata, &vm.heap, libFilename, &code))
     {
         gsWrite("Cannot read library ");
         gsWriteLine(libFilename);

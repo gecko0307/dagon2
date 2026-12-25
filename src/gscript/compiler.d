@@ -29,6 +29,7 @@ DEALINGS IN THE SOFTWARE.
 module gscript.compiler;
 
 import gscript.arena;
+import gscript.filesystem;
 import gscript.strutil;
 import gscript.lexer;
 import gscript.parser;
@@ -43,20 +44,20 @@ import gscript.sysutil;
  * arena must stay alive as long as the instructions are used.
  */
 
-private bool importModuleFile(Arena* arena, GsProgram* program, GsModule* modul, string importDirectory, string importFilename)
+private bool importModuleFile(Arena* arena, GsProgram* program, GsModule* modul, string importDirectory, string importFilename, GsFileSystem fs)
 {
     string path = gsPathJoin(arena, importDirectory, importFilename);
     string importScript;
-    if (!gsReadFile(arena, path, &importScript))
+    if (!fs.read(fs.userdata, arena, path, &importScript))
     {
         gsWrite("Cannot read imported file ");
         gsWriteLine(path);
         return false;
     }
-    return parseModuleText(arena, program, modul, importScript, importFilename, importDirectory);
+    return parseModuleText(arena, program, modul, importScript, importFilename, importDirectory, fs);
 }
 
-bool parseModuleText(Arena* arena, GsProgram* program, GsModule* modul, string script, string filename, string importDirectory)
+bool parseModuleText(Arena* arena, GsProgram* program, GsModule* modul, string script, string filename, string importDirectory, GsFileSystem fs = gsHostFileSystem())
 {
     if (modul.ready)
         return true;
@@ -74,7 +75,7 @@ bool parseModuleText(Arena* arena, GsProgram* program, GsModule* modul, string s
                 GsModule* newModul = program.importModule(importFilename);
                 if (!newModul.ready)
                 {
-                    if (!importModuleFile(arena, program, newModul, importDirectory, importFilename))
+                    if (!importModuleFile(arena, program, newModul, importDirectory, importFilename, fs))
                         return false;
                 }
             }
@@ -85,8 +86,11 @@ bool parseModuleText(Arena* arena, GsProgram* program, GsModule* modul, string s
     return false;
 }
 
-/// Compiles a script. Returns false (after printing a message) if it has errors.
-bool gsCompile(Arena* arena, string script, string moduleFilename, GsInstruction[]* result)
+/**
+ * Compiles a script. Returns false (after printing a message) if it has errors.
+ * Imported modules are read through `fs`.
+ */
+bool gsCompile(Arena* arena, string script, string moduleFilename, GsInstruction[]* result, GsFileSystem fs = gsHostFileSystem())
 {
     GsProgram* program = gsNewProgram(arena, moduleFilename);
     GsModule* mainModule = program.mainModule;
@@ -112,7 +116,7 @@ bool gsCompile(Arena* arena, string script, string moduleFilename, GsInstruction
         GsModule* modul = program.importModule(mainModule.imports[i]);
         if (!modul.ready)
         {
-            if (!importModuleFile(arena, program, modul, importDirectory, mainModule.imports[i]))
+            if (!importModuleFile(arena, program, modul, importDirectory, mainModule.imports[i], fs))
                 return false;
         }
     }
