@@ -20,7 +20,6 @@ Dagon 2.0.1 - TBD
   - Texture loader is fully based on [SDL3_Image](https://github.com/libsdl-org/SDL_image) and doesn't use `dlib.image.io`
   - KTX support is now a core feature
   - Improved DDS loader. Many new DXGI formats support
-  - BC5 texture compressor
   - Built-in texture caching
   - Abstract resource cache (`dagon.resource.cache`) that can be used for any file types
 - **Render**
@@ -54,6 +53,7 @@ Dagon 2.0.1 - TBD
   - Direct GPUImage LUT support was removed, it now requires conversion to 3D LUT
 - **Physics**
   - Jolt Physics is now built-in as `dagon.jolt` package
+  - Improved Jolt character controller: ladders support
 - **Scripting**
   - Built-in [GScript3](https://github.com/gecko0307/gscript3) virtual machine, compiler and a scripting API
 - **Extensions**
