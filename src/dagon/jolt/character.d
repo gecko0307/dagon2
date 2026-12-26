@@ -43,6 +43,16 @@ import bindbc.joltc;
 
 import dagon.jolt.world;
 import dagon.jolt.shape;
+import dagon.jolt.ladder;
+
+/// What the character is currently doing.
+enum CharacterMovementMode
+{
+    Walking,          /// Normal movement, including jumping and falling
+    MountingLadder,   /// Scripted motion onto a ladder
+    Climbing,         /// On a ladder
+    DismountingLadder /// Scripted motion over the top of a ladder
+}
 
 class JoltCharacterController: EntityController
 {
@@ -78,6 +88,22 @@ class JoltCharacterController: EntityController
         walkStairsStepDownExtra: Vector3f(0.0f, 0.0f, 0.0f)
     };
     
+    /// Vertical speed on ladders.
+    float climbSpeed = 2.5f;
+    
+    /// Horizontal and vertical speed of a jump off a ladder.
+    float ladderJumpSpeed = 4.0f;
+    float ladderJumpUpSpeed = 4.0f;
+    
+    /// Feet this far below the top of a ladder start climbing over it.
+    float ladderMantleDepth = 1.0f;
+    
+    /**
+     * Where the player is looking. Optional, but with it "forward" on a ladder
+     * means down when looking down. `CharacterCameraDriver` sets it.
+     */
+    Vector3f viewDirection = Vector3f(0.0f, 0.0f, 0.0f);
+    
    protected:
     JoltCapsuleShape standingCapsuleShape;
     JoltSphereShape crouchingSphereShape;
@@ -89,6 +115,19 @@ class JoltCharacterController: EntityController
     bool crouching = false;
     bool forcefullyCrouching = false;
     JPH_CharacterContactListener* contactListener;
+    float radius;
+    
+    CharacterMovementMode _movementMode = CharacterMovementMode.Walking;
+    JoltLadder _ladder;
+    bool _mountingFromTop = false;
+    float _climbDistance = 0.0f;
+    float ladderCooldown = 0.0f;
+    Vector3f pushVelocity = Vector3f(0.0f, 0.0f, 0.0f); // Momentum of a jump off a ladder
+    
+    // Scripted motion along two segments
+    Vector3f[3] transitionPath;
+    float transitionTime = 0.0f;
+    float transitionDuration = 0.0f;
     
    public:
     this(EventManager eventManager, JoltPhysicsWorld physicsWorld, Entity entity, float height, float radius, float mass)
@@ -119,6 +158,7 @@ class JoltCharacterController: EntityController
         this.maxStrength = 10000.0f;
         
         this.halfHeight = height * 0.5f;
+        this.radius = radius;
         
         crouchEyeHeight = height * 0.5f;
         normalEyeHeight = height;
@@ -129,6 +169,7 @@ class JoltCharacterController: EntityController
     
     void position(Vector3f pos) @property
     {
+        leaveLadder(0.0f);
         JPH_CharacterVirtual_SetPosition(characterVirtual, &pos);
     }
     
@@ -187,13 +228,123 @@ class JoltCharacterController: EntityController
         return (groundState == JPH_GroundState.OnGround && jumped == false);
     }
     
+    /// True if `jump` would do something: on the ground or climbing.
+    bool canJump() @property
+    {
+        return onGround || _movementMode == CharacterMovementMode.Climbing;
+    }
+    
+    CharacterMovementMode movementMode() @property
+    {
+        return _movementMode;
+    }
+    
+    /// True while getting on, climbing or getting off a ladder.
+    bool onLadder() @property
+    {
+        return _movementMode != CharacterMovementMode.Walking;
+    }
+    
+    /// The ladder being used, or null.
+    JoltLadder ladder() @property
+    {
+        return _ladder;
+    }
+    
+    bool mountingFromTop() @property
+    {
+        return _mountingFromTop;
+    }
+    
+    /// Total vertical distance climbed. Useful for animation and footstep sounds.
+    float climbDistance() @property
+    {
+        return _climbDistance;
+    }
+    
+    /// Progress of the current scripted motion, from 0 to 1.
+    float ladderTransitionProgress() @property
+    {
+        if (transitionDuration <= 0.0f)
+            return 1.0f;
+        return min2(transitionTime / transitionDuration, 1.0f);
+    }
+    
     override void update(Time t)
     {
         JPH_CharacterBase_GetUp(cast(JPH_CharacterBase*)characterVirtual, &up);
         groundState = JPH_CharacterBase_GetGroundState(cast(JPH_CharacterBase*)characterVirtual);
         
-        velocity = movementVelocity;
+        Vector3f input = movementVelocity;
         movementVelocity = Vector3f(0.0f, 0.0f, 0.0f);
+        
+        if (ladderCooldown > 0.0f)
+            ladderCooldown -= t.delta;
+        
+        if (_movementMode == CharacterMovementMode.Walking)
+            tryMountLadder(input);
+        
+        final switch(_movementMode)
+        {
+            case CharacterMovementMode.Walking:
+                updateWalking(t, input);
+                break;
+            case CharacterMovementMode.Climbing:
+                updateClimbing(t, input);
+                break;
+            case CharacterMovementMode.MountingLadder:
+            case CharacterMovementMode.DismountingLadder:
+                updateLadderTransition(t);
+                break;
+        }
+        
+        // There is no ground as far as jumping and crouching are concerned
+        if (onLadder)
+            groundState = JPH_GroundState.InAir;
+        
+        JPH_CharacterVirtual_GetPosition(characterVirtual, &entity.position);
+        
+        entity.transformation =
+            translationMatrix(entity.position) *
+            entity.rotation.toMatrix4x4;
+        entity.invTransformation = entity.transformation.inverse;
+        
+        Vector3f raycastSource = entity.position;
+        raycastSource.y += halfHeight;
+        
+        if (!onLadder && hitCeiling(raycastSource))
+            forcefullyCrouching = (ceilingPosition.y - raycastSource.y) <= (halfHeight + headMargin);
+        else
+            forcefullyCrouching = false;
+        
+        if (crouching)
+        {
+            targetEyeHeight = crouchEyeHeight;
+        }
+        else
+        {
+            if (forcefullyCrouching)
+            {
+                targetEyeHeight = crouchEyeHeight;
+                crouch(true);
+            }
+            else
+            {
+                targetEyeHeight = normalEyeHeight;
+                crouch(false);
+            }
+        }
+        
+        eyeHeight += (targetEyeHeight - eyeHeight) * crouchSpeed * t.delta;
+    }
+    
+   protected:
+    void updateWalking(Time t, Vector3f input)
+    {
+        if (groundState == JPH_GroundState.OnGround && verticalSpeed <= 0.0f)
+            pushVelocity = Vector3f(0.0f, 0.0f, 0.0f);
+        
+        velocity = input + pushVelocity;
         
         float verticalAcceleration = 0.0f;
         if (groundState == JPH_GroundState.OnGround)
@@ -232,43 +383,205 @@ class JoltCharacterController: EntityController
             JoltObjectLayer.Moving,
             physicsWorld.physicsSystem,
             null, null);
-        
-        JPH_CharacterVirtual_GetPosition(characterVirtual, &entity.position);
-        
-        entity.transformation =
-            translationMatrix(entity.position) *
-            entity.rotation.toMatrix4x4;
-        entity.invTransformation = entity.transformation.inverse;
-        
-        Vector3f raycastSource = entity.position;
-        raycastSource.y += halfHeight;
-        
-        if (hitCeiling(raycastSource))
-            forcefullyCrouching = (ceilingPosition.y - raycastSource.y) <= (halfHeight + headMargin);
-        else
-            forcefullyCrouching = false;
-        
-        if (crouching)
-        {
-            targetEyeHeight = crouchEyeHeight;
-        }
-        else
-        {
-            if (forcefullyCrouching)
-            {
-                targetEyeHeight = crouchEyeHeight;
-                crouch(true);
-            }
-            else
-            {
-                targetEyeHeight = normalEyeHeight;
-                crouch(false);
-            }
-        }
-        
-        eyeHeight += (targetEyeHeight - eyeHeight) * crouchSpeed * t.delta;
     }
     
+    float min2(float a, float b)
+    {
+        return a < b? a : b;
+    }
+    
+    /// How much the input asks to climb: 1 is up, -1 is down.
+    float climbIntent(Vector3f input, JoltLadder l)
+    {
+        Vector3f dir = Vector3f(input.x, 0.0f, input.z);
+        if (dir.length < 0.001f)
+            return 0.0f;
+        dir.normalize();
+        
+        Vector3f view = Vector3f(viewDirection.x, 0.0f, viewDirection.z);
+        if (view.length < 0.001f)
+            return -dot(dir, l.normal);
+        
+        // Looking more than 30 degrees down reverses the direction
+        float sign = viewDirection.normalized.y < -0.5f? -1.0f : 1.0f;
+        return dot(dir, view.normalized) * sign;
+    }
+    
+    void tryMountLadder(Vector3f input)
+    {
+        if (ladderCooldown > 0.0f || isCrouching || jumped)
+            return;
+        
+        Vector3f dir = Vector3f(input.x, 0.0f, input.z);
+        if (dir.length < 0.001f)
+            return;
+        dir.normalize();
+        
+        Vector3f feet = position;
+        bool grounded = groundState == JPH_GroundState.OnGround;
+        
+        foreach(l; physicsWorld.ladders)
+        {
+            float towards = -dot(dir, l.normal);
+            
+            if (grounded && towards < -0.5f && l.inTopZone(feet))
+            {
+                // Step over the edge, then lower down to below the mantle height
+                float h = l.height - ladderMantleDepth - 0.2f;
+                if (h < 0.0f)
+                    h = 0.0f;
+                Vector3f over = l.climbPoint(l.height + 0.08f, radius);
+                startLadderTransition(l, CharacterMovementMode.MountingLadder, over, l.climbPoint(h, radius), 2.5f);
+                _mountingFromTop = true;
+                return;
+            }
+            
+            // On the ground, only get on if the player means to go up
+            if (towards > 0.5f && l.inFrontZone(feet) && (!grounded || climbIntent(input, l) > 0.5f))
+            {
+                float h = l.heightOf(feet) + (grounded? 0.15f : 0.0f);
+                if (h < 0.0f)
+                    h = 0.0f;
+                Vector3f target = l.climbPoint(h, radius);
+                startLadderTransition(l, CharacterMovementMode.MountingLadder, (feet + target) * 0.5f, target, 2.0f);
+                _mountingFromTop = false;
+                return;
+            }
+        }
+    }
+    
+    void startLadderTransition(JoltLadder l, CharacterMovementMode mode, Vector3f via, Vector3f target, float speed)
+    {
+        _ladder = l;
+        _movementMode = mode;
+        transitionPath[0] = position;
+        transitionPath[1] = via;
+        transitionPath[2] = target;
+        float len = (via - transitionPath[0]).length + (target - via).length;
+        transitionDuration = len / speed;
+        if (transitionDuration < 0.35f)
+            transitionDuration = 0.35f;
+        transitionTime = 0.0f;
+        verticalSpeed = 0.0f;
+        pushVelocity = Vector3f(0.0f, 0.0f, 0.0f);
+        jumped = false;
+    }
+    
+    // Collisions are ignored here, so the path must be free in the level
+    void updateLadderTransition(Time t)
+    {
+        jumped = false;
+        transitionTime += t.delta;
+        float k = ladderTransitionProgress;
+        k = k * k * (3.0f - 2.0f * k);
+        
+        float first = (transitionPath[1] - transitionPath[0]).length;
+        float second = (transitionPath[2] - transitionPath[1]).length;
+        float travelled = k * (first + second);
+        
+        Vector3f pos;
+        if (travelled < first)
+            pos = transitionPath[0] + (transitionPath[1] - transitionPath[0]) * (travelled / first);
+        else if (second > 0.0f)
+            pos = transitionPath[1] + (transitionPath[2] - transitionPath[1]) * ((travelled - first) / second);
+        else
+            pos = transitionPath[2];
+        
+        velocity = (pos - position) / cast(float)t.delta;
+        JPH_CharacterVirtual_SetPosition(characterVirtual, &pos);
+        
+        if (transitionTime >= transitionDuration)
+        {
+            Vector3f zero = Vector3f(0.0f, 0.0f, 0.0f);
+            JPH_CharacterVirtual_SetLinearVelocity(characterVirtual, &zero);
+            JPH_CharacterVirtual_RefreshContacts(characterVirtual, JoltObjectLayer.Moving, physicsWorld.physicsSystem, null, null);
+            
+            if (_movementMode == CharacterMovementMode.MountingLadder)
+                _movementMode = CharacterMovementMode.Climbing;
+            else
+                leaveLadder(0.2f);
+        }
+    }
+    
+    void updateClimbing(Time t, Vector3f input)
+    {
+        JoltLadder l = _ladder;
+        
+        if (jumped)
+        {
+            // Push off: where the player looks, if that is away from the ladder
+            Vector3f view = Vector3f(viewDirection.x, 0.0f, viewDirection.z);
+            Vector3f dir = l.normal;
+            if (view.length > 0.001f && dot(view.normalized, l.normal) > 0.2f)
+                dir = view.normalized;
+            leaveLadder(0.4f);
+            pushVelocity = dir * ladderJumpSpeed;
+            verticalSpeed = ladderJumpUpSpeed;
+            jumped = false;
+            groundState = JPH_GroundState.InAir;
+            updateWalking(t, Vector3f(0.0f, 0.0f, 0.0f));
+            return;
+        }
+        
+        Vector3f feet = position;
+        float h = l.heightOf(feet);
+        float climb = climbIntent(input, l) * climbSpeed;
+        
+        if (climb > 0.0f && h >= l.height - ladderMantleDepth)
+        {
+            if (l.topExit)
+            {
+                Vector3f over = l.climbPoint(l.height + 0.08f, radius);
+                startLadderTransition(l, CharacterMovementMode.DismountingLadder, over, l.topExitPoint(radius), 2.0f);
+                updateLadderTransition(t);
+                return;
+            }
+            climb = 0.0f;
+        }
+        
+        if (climb < 0.0f && (h <= 0.02f || groundState == JPH_GroundState.OnGround))
+        {
+            leaveLadder(0.2f);
+            updateWalking(t, input);
+            return;
+        }
+        
+        // Keep to the center line of the ladder
+        Vector3f correction = (l.climbPoint(h, radius) - feet) * 10.0f;
+        if (correction.length > 3.0f)
+            correction = correction.normalized * 3.0f;
+        
+        velocity = correction + Vector3f(0.0f, climb, 0.0f);
+        JPH_CharacterVirtual_SetLinearVelocity(characterVirtual, &velocity);
+        
+        // No stair walking and no sticking to the floor while climbing
+        JPH_ExtendedUpdateSettings climbSettings = extendedUpdateSettings;
+        climbSettings.stickToFloorStepDown = Vector3f(0.0f, 0.0f, 0.0f);
+        climbSettings.walkStairsStepUp = Vector3f(0.0f, 0.0f, 0.0f);
+        
+        JPH_CharacterVirtual_ExtendedUpdate(
+            characterVirtual,
+            t.delta,
+            &climbSettings,
+            JoltObjectLayer.Moving,
+            physicsWorld.physicsSystem,
+            null, null);
+        
+        float dy = position.y - feet.y;
+        _climbDistance += dy < 0.0f? -dy : dy;
+    }
+    
+    void leaveLadder(float cooldown)
+    {
+        _movementMode = CharacterMovementMode.Walking;
+        _ladder = null;
+        _mountingFromTop = false;
+        ladderCooldown = cooldown;
+        verticalSpeed = 0.0f;
+        pushVelocity = Vector3f(0.0f, 0.0f, 0.0f);
+    }
+    
+   public:
     override void postUpdate(Time t)
     {
         entity.modelMatrix = entity.transformation;

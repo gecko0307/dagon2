@@ -28,6 +28,7 @@ module dagon.jolt.world;
 
 import dlib.core.memory;
 import dlib.core.ownership;
+import dlib.container.array;
 import dlib.math.vector;
 import dlib.math.matrix;
 import dlib.math.quaternion;
@@ -42,6 +43,7 @@ import bindbc.joltc;
 import dagon.jolt.rigidbody;
 import dagon.jolt.shape;
 import dagon.jolt.constraint;
+import dagon.jolt.ladder;
 
 enum JoltObjectLayer: JPH_ObjectLayer
 {
@@ -92,6 +94,9 @@ class JoltPhysicsWorld: Owner, Updateable
     JPH_BodyInterface* bodyInterface;
     
     JPH_BodyFilter* raycastBodyFilter;
+    
+    /// Ladders that character controllers can climb.
+    Array!JoltLadder ladders;
     
     JPH_BodyFilter_Procs raycastBodyFilterProcs = {
         ShouldCollide: &raycastBodyFilterCallback,
@@ -211,6 +216,14 @@ class JoltPhysicsWorld: Owner, Updateable
         }
     }
     
+    /// Adds a ladder. See `JoltLadder` for the meaning of the parameters.
+    JoltLadder addLadder(Vector3f bottom, float height, Vector3f normal)
+    {
+        auto ladder = New!JoltLadder(bottom, height, normal, this);
+        ladders.append(ladder);
+        return ladder;
+    }
+    
     void addConstraint(JoltConstraint constraint)
     {
         JPH_PhysicsSystem_AddConstraint(physicsSystem, constraint.constraint);
@@ -228,6 +241,7 @@ class JoltPhysicsWorld: Owner, Updateable
     
     ~this()
     {
+        ladders.free();
         JPH_BodyFilter_Destroy(raycastBodyFilter);
         JPH_PhysicsSystem_Destroy(physicsSystem);
         JPH_JobSystem_Destroy(jobSystem);
