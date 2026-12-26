@@ -1,0 +1,10 @@
+{
+    "name": "init-exec",
+    "sourcePaths": ["src"],
+    "importPaths": ["src"],
+    "mainSourceFile": "src/main.d",
+    "buildRequirements": [
+        "allowWarnings"
+    ],
+    "stringImportPaths": ["data"]
+}

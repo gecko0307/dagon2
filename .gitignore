@@ -14,15 +14,24 @@
 # Executables
 *.exe
 
-# DUB
+# DUB files
 .dub
 dub.selections.json
 
-# Code coverage
-*.lst
+# DUB test files
+__test__library__
 
 # Local tests
 test/
+
+# Coverage files
+*.lst
+
+# Debug info
+*.pdb
+
+# Backup files
+*~
 
 # Documentation output
 docs/

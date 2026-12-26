@@ -56,7 +56,8 @@
         "extensions/physfs",
         "extensions/security",
         "extensions/server",
-        "extensions/video"
+        "extensions/video",
+        "init-exec"
     ],
 
     "-ddoxTool": "scod"
