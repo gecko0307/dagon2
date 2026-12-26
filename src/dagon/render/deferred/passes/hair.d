@@ -393,8 +393,7 @@ class HairPass: RenderPass
                 else
                     state.material = renderer.defaultMaterial;
                 
-                hairShader.bindParameters(state);
-                entity.drawable.render(state);
+                renderDrawable(entity.drawable, state);
             }
         }
         

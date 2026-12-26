@@ -281,8 +281,7 @@ class NPRPass: RenderPass
                     state.material = entity.material;
                 else
                     state.material = renderer.defaultMaterial;
-                nprShader.bindParameters(state);
-                entity.drawable.render(state);
+                renderDrawable(entity.drawable, state);
             }
         }
         

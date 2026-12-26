@@ -377,8 +377,7 @@ class DecalPass: RenderPass
                     state.material = entity.material;
                 else
                     state.material = renderer.defaultMaterial;
-                decalShader.bindParameters(state);
-                entity.drawable.render(state);
+                renderDrawable(entity.drawable, state);
             }
         }
         

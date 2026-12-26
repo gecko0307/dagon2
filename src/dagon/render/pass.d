@@ -41,6 +41,8 @@ module dagon.render.pass;
 
 import dlib.core.ownership;
 
+import dagon.graphics.drawable;
+import dagon.graphics.mesh;
 import dagon.core.sdl3;
 import dagon.core.time;
 import dagon.graphics.state;
@@ -379,6 +381,31 @@ abstract class RenderPass: Owner
     void resize(uint width, uint height)
     {
         //
+    }
+    
+    /**
+     * Draws a drawable with the shader of this pass.
+     *
+     * A `Mesh` binds the shader parameters itself, once for every draw call,
+     * and only if `shouldRenderMaterial` accepts its material.
+     * Other drawables get the parameters bound here.
+     * A `Mesh` subclass that overrides `render` has to bind them too.
+     */
+    void renderDrawable(Drawable drawable, GraphicsState* state)
+    {
+        Object object = cast(Object)drawable;
+        
+        if (typeid(object) is typeid(DrawableGroup))
+        {
+            foreach(child; (cast(DrawableGroup)object).drawables.data)
+                renderDrawable(child, state);
+            return;
+        }
+        
+        if (cast(Mesh)object is null)
+            shader.bindParameters(state);
+        
+        drawable.render(state);
     }
     
     ///

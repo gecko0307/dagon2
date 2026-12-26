@@ -59,6 +59,7 @@ Dagon is organized around several packages:
 - [Entity](entity.md) - Building scenes from basic transformable objects
 - [Materials](materials.md) - Controlling the visual appearance of game objects
 - [Resources](resources.md) - Loading and managing game assets
+- [Models](models.md) - Using external models
 - [Textures](textures.md) - Using external images
 - [Event System](event-system.md) - Handling user input and other OS events in the game
 - [Input manager](input-manager.md) - Abstractized user input

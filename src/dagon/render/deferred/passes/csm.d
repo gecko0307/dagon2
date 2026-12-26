@@ -294,8 +294,7 @@ class CSMPass: RenderPass
                         state.material = entity.material;
                     else
                         state.material = renderer.defaultMaterial;
-                    csmShader.bindParameters(state);
-                    entity.drawable.render(state);
+                    renderDrawable(entity.drawable, state);
                 }
             }
             

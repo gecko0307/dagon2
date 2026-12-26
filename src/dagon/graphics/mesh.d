@@ -484,12 +484,20 @@ class Mesh: Owner, Drawable, TriangleSet
             auto pass = state.pass;
             if (pass)
             {
-                pass.bindVertexBuffer(VertexAttribute.Position, positionBuffer);
-                pass.bindVertexBuffer(VertexAttribute.Texcoord, texcoordBuffer);
-                pass.bindVertexBuffer(VertexAttribute.Normal, normalBuffer);
-                if (tangentBuffer && state.bindTangents)
-                    pass.bindVertexBuffer(VertexAttribute.Tangent, tangentBuffer);
-                pass.bindIndexBuffer(indexBuffer, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+                // Buffers are bound only if the pass accepts some material
+                bool buffersBound = false;
+                void bindBuffers()
+                {
+                    if (buffersBound)
+                        return;
+                    pass.bindVertexBuffer(VertexAttribute.Position, positionBuffer);
+                    pass.bindVertexBuffer(VertexAttribute.Texcoord, texcoordBuffer);
+                    pass.bindVertexBuffer(VertexAttribute.Normal, normalBuffer);
+                    if (tangentBuffer && state.bindTangents)
+                        pass.bindVertexBuffer(VertexAttribute.Tangent, tangentBuffer);
+                    pass.bindIndexBuffer(indexBuffer, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+                    buffersBound = true;
+                }
                 
                 if (facegroups.length)
                 {
@@ -506,6 +514,7 @@ class Mesh: Owner, Drawable, TriangleSet
                             
                             if (pass.shouldRenderMaterial(state.material))
                             {
+                                bindBuffers();
                                 pass.shader.bindParameters(state);
                                 pass.drawIndexedPrimitives(fg.numTriangles * 3, 1, fg.firstTriangle * 3, 0, 0);
                             }
@@ -519,6 +528,7 @@ class Mesh: Owner, Drawable, TriangleSet
                     
                     if (pass.shouldRenderMaterial(state.material))
                     {
+                        bindBuffers();
                         pass.shader.bindParameters(state);
                         pass.drawIndexedPrimitives(cast(uint)indices.length * 3, 1, 0, 0, 0);
                     }

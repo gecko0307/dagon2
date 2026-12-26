@@ -344,8 +344,7 @@ class GeometryPass: RenderPass
                 else
                     state.material = renderer.defaultMaterial;
                 
-                geometryShader.bindParameters(state);
-                entity.drawable.render(state);
+                renderDrawable(entity.drawable, state);
             }
         }
         

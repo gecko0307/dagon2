@@ -308,8 +308,7 @@ class LightVolumePass: RenderPass
             if (light && light.type != LightType.Sun && light.shining)
             {
                 state.entity = entity;
-                lightVolumeShader.bindParameters(state);
-                lightVolume.render(state);
+                renderDrawable(lightVolume, state);
             }
         }
         

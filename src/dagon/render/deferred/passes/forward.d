@@ -333,8 +333,7 @@ class ForwardPass: RenderPass
                 else
                     state.material = renderer.defaultMaterial;
                 
-                forwardShader.bindParameters(state);
-                entity.drawable.render(state);
+                renderDrawable(entity.drawable, state);
             }
         }
         

@@ -39,6 +39,7 @@ import dagon.core.logger;
 import dagon.core.event;
 import dagon.core.time;
 import dagon.core.gpu;
+import dagon.graphics.entity;
 import dagon.graphics.scene;
 import dagon.game.basegame;
 import dagon.resource.assetmanager;
@@ -138,7 +139,14 @@ class World: EventListener
         {
             foreach(entity; scene.entities)
             {
-                entity.postUpdate(t);
+                // The root entity updates all its descendants recursively,
+                // so only entities outside of its tree are updated separately
+                Entity top = entity;
+                while(top.parent)
+                    top = top.parent;
+                
+                if (entity is scene.rootEntity || top !is scene.rootEntity)
+                    entity.postUpdate(t);
             }
         }
     }

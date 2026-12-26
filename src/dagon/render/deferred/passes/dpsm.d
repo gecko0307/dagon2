@@ -378,8 +378,7 @@ class DPSMPass: RenderPass
                         state.material = entity.material;
                     else
                         state.material = renderer.defaultMaterial;
-                    dpsmShader.bindParameters(state);
-                    entity.drawable.render(state);
+                    renderDrawable(entity.drawable, state);
                 }
             }
             
