@@ -135,7 +135,7 @@ struct LadderViewAnimation
         upOffset = -abs(sway) * 0.035f - effort * 0.12f;
         tilt =
             rotationQuaternion!float(Axis.x, degtorad(-effort * 6.0f)) *
-            rotationQuaternion!float(Axis.z, degtorad(sway * 1.2f + effort * 5.0f)); //2.5f
+            rotationQuaternion!float(Axis.z, degtorad(sway * 1.2f + effort * 7.0f));
     }
 }
 
