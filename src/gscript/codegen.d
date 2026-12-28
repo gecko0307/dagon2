@@ -28,7 +28,7 @@ DEALINGS IN THE SOFTWARE.
 
 module gscript.codegen;
 
-import std.math;
+import dlib.math.base;
 
 import gscript.arena;
 import gscript.vec;

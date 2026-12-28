@@ -28,9 +28,10 @@ DEALINGS IN THE SOFTWARE.
 
 module gscript.vm;
 
-import std.math;
 import core.stdc.stdlib;
 import core.stdc.string;
+
+import dlib.math.base;
 
 import dagon.core.logger;
 

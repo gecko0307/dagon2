@@ -28,7 +28,7 @@ DEALINGS IN THE SOFTWARE.
 
 module gscript.math;
 
-import std.math;
+import dlib.math.base;
 import std.random: unpredictableSeed;
 
 enum double GS_LN2 = 0.6931471805599453;

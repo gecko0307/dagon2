@@ -28,7 +28,8 @@ DEALINGS IN THE SOFTWARE.
 
 module gscript.dynamic;
 
-import std.math;
+import dlib.math.base;
+import dlib.math.vector;
 
 import gscript.arena;
 import gscript.strutil;
@@ -107,6 +108,7 @@ struct GsNativeBinding
     void* self;
 }
 
+/*
 struct GsVector
 {
     float x = 0.0f;
@@ -114,6 +116,9 @@ struct GsVector
     float z = 0.0f;
     float w = 0.0f;
 }
+*/
+
+alias GsVector = Vector4f;
 
 GsVector gsVector(double x, double y, double z, double w)
 {

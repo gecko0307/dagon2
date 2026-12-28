@@ -32,6 +32,7 @@ import gscript;
 class TestWorld: World
 {
     MyGame game;
+    GScriptEngine gscript;
     OBJAsset aSuzanne;
     Entity eSuzanne;
 
@@ -39,6 +40,7 @@ class TestWorld: World
     {
         super(game);
         this.game = game;
+        this.gscript = game.gscript;
     }
     
     override void beforeLoad()
@@ -80,11 +82,11 @@ class TestWorld: World
         ePlane.drawable = New!ShapePlane(10, 10, 1, gpu, this);
         
         // Scripting system test
-        GsObject* player = game.gscript.createGlobalObject("player");
+        GsObject* player = gscript.createGlobalObject("player");
         gsObjSet(player, "name", gsString("John Doe"));
-        GScript script = game.gscript.compile("scripts/test.gs");
-        game.gscript.run(script);
-        game.gscript.call(player, "init");
+        GScript script = gscript.compile("scripts/test.gs");
+        gscript.run(script);
+        gscript.call(player, "init");
         script.free();
     }
     
@@ -99,7 +101,7 @@ class TestWorld: World
     override void onGamepadButtonDown(uint deviceIndex, int btn) { }
     override void onGamepadButtonUp(uint deviceIndex, int btn) { }
     override void onGamepadAxisMotion(uint deviceIndex, int axis, float value) { }
-    override void onPenMotion(float x, float y, float pressure) {}
+    override void onPenMotion(float x, float y, float pressure) { }
     override void onResize(int width, int height) { }
     override void onFocusLoss() { }
     override void onFocusGain() { }
