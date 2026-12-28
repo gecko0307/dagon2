@@ -65,8 +65,24 @@ Dagon 2.0.1 - TBD
     - `Video` class now works as a render task
   - `dagon:openvr` is not available anymore because interop between SDL GPU and OpenVR is not possible; SDL deliberately abstracts and hides the underlying native graphics API handles. OpenXR support is planned for the long term, but will not happen until SDL 3.6.0.
   - `dagon:newton` is not available, use built-in Jolt Physics binding instead
+
+Dagon 1.10.0 - 28 Dec, 2026
+---------------------------
+- **Graphics components**
+  - Support optional face groups, tangents, per-vertex colors, and second texture coordinates in the `Mesh` class
+  - New method `Mesh.generateTangents`
+  - New property `GraphicsState.pass`
+  - New class `EntityGroupSpatialEx`
+  - New properties `World.spatialStatic`, `World.spatialDynamic`
+- **Assets**
+  - IQM loader is now part of the core engine (`dagon.resource.iqm`) and uses GPU skinning. `Actor` class is gone and replaced by `IQMPose`; legacy CPU skinning is longer available. Frames are now blended as translation, rotation and scale rather than as matrices. IQM meshes now use face groups and bind materials per face group, so `entity.material` doesn't apply to them by default. Set `mesh.renderFacegroups = false` to use single material per mesh
+- **Rendering**
+  - New method `RenderPass.shouldRenderMaterial`.
+- **Extensions**
+  - `dagon:iqm`:
+    - `dagon:iqm` is now deprecated, use `dagon.resource.iqm` instead.
 - **Misc**
-  - Dagon now uses dlib 1.8.3.
+  - Dagon now uses dlib 1.8.4.
 
 Dagon 1.9.1 - 18 Nov, 2026
 --------------------------

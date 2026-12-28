@@ -173,8 +173,8 @@ class Light: Entity
     
     /**
      * Returns the dedicated shadow map for this light, creating it if necessary.
-     * Only the sun light has one (cascaded shadow maps). Point and area lights
-     * share the shadow atlas, see `shadowTile`.
+     * Only the sun light has one (cascaded shadow maps).
+     * Point and area lights share the shadow atlas, see `shadowTile`.
      *
      * Returns:
      *   The shadow map object, or `null`.

@@ -26,7 +26,7 @@ DEALINGS IN THE SOFTWARE.
 */
 
 /**
- * Shadow atlas for dual-paraboloid shadow maps of point and area lights.
+ * Shadow atlas for dual-paraboloid shadow maps of point/area lights.
  *
  * All lights share one two-layer depth texture (one layer per hemisphere).
  * A light occupies the same square tile in both layers. Sizes of tiles
@@ -39,9 +39,8 @@ DEALINGS IN THE SOFTWARE.
  */
 module dagon.graphics.shadowatlas;
 
-import std.math: sqrt, tan, fabs, PI;
-
 import dlib.core.ownership;
+import dlib.math.base;
 import dlib.math.vector;
 import dlib.math.matrix;
 
