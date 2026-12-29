@@ -28,6 +28,8 @@ module dagon.render.deferred.passes.lightvolume;
 
 import dlib.core.memory;
 import dlib.core.ownership;
+import dlib.math.base;
+import dlib.math.utils;
 import dlib.math.vector;
 import dlib.math.matrix;
 import dlib.math.transformation;
@@ -42,6 +44,7 @@ import dagon.graphics.material;
 import dagon.graphics.mesh;
 import dagon.graphics.shapes;
 import dagon.graphics.light;
+import dagon.graphics.psm;
 import dagon.graphics.shader;
 import dagon.graphics.shadowatlas;
 import dagon.render.deferred.passes.dpsm;
@@ -69,8 +72,10 @@ struct LightVolumeShaderFragmentUniformBuffer
     Vector4f resolution;
     Vector4f lightPosition;
     Vector4f lightPositionWorld;
+    Vector4f lightDirection;
     Color4f lightColor;
     Vector4f lightParams; // volumeRadius, areaRadius, energy, paraboloid scale
+    Vector4f lightSpotParams; // spotCosCutoff, spotCosInnerCutoff, 0, 0
     Vector4f shadowTile; // x, y, size, atlas size
     uint[4] iparams; // light type, shadow type
 }
@@ -114,8 +119,10 @@ class LightVolumeShader: Shader
         fsUBO.resolution = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
         fsUBO.lightPosition = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
         fsUBO.lightPositionWorld = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
+        fsUBO.lightDirection = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
         fsUBO.lightColor = Color4f(1.0f, 1.0f, 1.0f, 1.0f);
         fsUBO.lightParams = Vector4f(1.0f, 0.0f, 0.0f, 0.0f);
+        fsUBO.lightSpotParams = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
         fsUBO.shadowTile = Vector4f(0.0f, 0.0f, 0.0f, 1.0f);
     }
     
@@ -132,13 +139,18 @@ class LightVolumeShader: Shader
         fsUBO.invViewMatrix = pass.view.invViewMatrix;
         fsUBO.invModelMatrix = light.invModelMatrix;
         fsUBO.invProjectionMatrix = pass.view.invProjectionMatrix;
-        //fsUBO.shadowMatrix = 
+        PerspectiveShadowMap perspShadowMap = cast(PerspectiveShadowMap)light.shadowMap;
+        if (perspShadowMap)
+            fsUBO.shadowMatrix = perspShadowMap.shadowMatrix;
         fsUBO.resolution.x = pass.view.width;
         fsUBO.resolution.y = pass.view.height;
         fsUBO.lightPositionWorld = Vector4f(light.positionWorld, 1.0f);
         fsUBO.lightPosition = fsUBO.lightPositionWorld * pass.view.viewMatrix;
+        fsUBO.lightDirection = Vector4f(light.directionWorld, 0.0f) * pass.view.viewMatrix;
         fsUBO.lightColor = light.color;
         fsUBO.lightParams = Vector4f(light.volumeRadius, light.radius, light.energy, 0.0f);
+        fsUBO.lightSpotParams.x = cos(degtorad(light.spotOuterCutoff));
+        fsUBO.lightSpotParams.y = cos(degtorad(light.spotInnerCutoff));
         fsUBO.iparams[0] = light.type;
         
         pass.bindInputBuffer(PipelineStage.Fragment, 0, &state.colorBuffer);
@@ -149,19 +161,24 @@ class LightVolumeShader: Shader
         ShadowAtlas atlas = shadowPass.atlas;
         ShadowAtlasTile tile = light.shadowTile;
         
-        // The atlas is always bound, the shader needs a valid array texture
+        // The point/area shadow atlas is always bound, the shader needs a valid array texture
         pass.bindTexture(PipelineStage.Fragment, 4, atlas.depthTexture, atlas.depthSampler);
         
-        if (shadowPass.active && light.shadowEnabled && tile.size > 0)
+        if (perspShadowMap)
         {
-            fsUBO.iparams[1] = 1;
-            fsUBO.lightParams.w = ShadowAtlas.paraboloidScale(tile.size);
-            fsUBO.shadowTile = Vector4f(tile.x, tile.y, tile.size, atlas.size);
+            fsUBO.iparams[1] = 2;
+            pass.bindTexture(PipelineStage.Fragment, 5, perspShadowMap.depthTexture, perspShadowMap.depthSampler);
         }
         else
         {
-            // TODO: PSM support
-            fsUBO.iparams[1] = 0;
+            if (shadowPass.active && light.shadowEnabled && tile.size > 0)
+            {
+                fsUBO.iparams[1] = 1;
+                fsUBO.lightParams.w = ShadowAtlas.paraboloidScale(tile.size);
+                fsUBO.shadowTile = Vector4f(tile.x, tile.y, tile.size, atlas.size);
+            }
+            
+            pass.bindDefaultTexture(PipelineStage.Fragment, 5);
         }
         
         pass.bindUniformBuffer(PipelineStage.Vertex, 0, &vsUBO);

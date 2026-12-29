@@ -52,8 +52,9 @@ import dlib.container.array;
 import dagon.core.gpu;
 import dagon.core.time;
 import dagon.graphics.entity;
-import dagon.graphics.shadowmap;
 import dagon.graphics.csm;
+import dagon.graphics.psm;
+import dagon.graphics.shadowmap;
 import dagon.graphics.shadowatlas;
 
 /**
@@ -181,12 +182,18 @@ class Light: Entity
      */
     ShadowMap shadowMap()
     {
-        if (_shadowMap is null && shadowEnabled && type == LightType.Sun)
-            _shadowMap = New!CascadedShadowMap(gpu, this, this);
+        if (_shadowMap is null && shadowEnabled)
+        {
+            if (type == LightType.Sun)
+                _shadowMap = New!CascadedShadowMap(gpu, this, this);
+            else if (type == LightType.Spot)
+                _shadowMap = New!PerspectiveShadowMap(gpu, this, this);
+        }
         
         return _shadowMap;
     }
     
+    ///
     override void postUpdate(Time t)
     {
         super.postUpdate(t);

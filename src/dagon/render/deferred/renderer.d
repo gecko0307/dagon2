@@ -40,6 +40,7 @@ import dagon.resource.texture;
 import dagon.render.renderer;
 import dagon.render.deferred.gbuffer;
 import dagon.render.deferred.passes.csm;
+import dagon.render.deferred.passes.psm;
 import dagon.render.deferred.passes.dpsm;
 import dagon.render.deferred.passes.geometry;
 import dagon.render.deferred.passes.decal;
@@ -76,6 +77,7 @@ class DeferredRenderer: Renderer
     GBuffer gbuffer;
     PostProcessingContext ppContext;
     CSMPass csmPass;
+    PSMPass psmPass;
     DPSMPass dpsmPass;
     GeometryPass geometryPass;
     DecalPass decalPass;
@@ -124,6 +126,7 @@ class DeferredRenderer: Renderer
         ppContext = New!PostProcessingContext(gpu, gbuffer, this);
         
         csmPass = New!CSMPass(this, gbuffer);
+        psmPass = New!PSMPass(this, gbuffer);
         dpsmPass = New!DPSMPass(this, gbuffer);
         geometryPass = New!GeometryPass(this, gbuffer);
         decalPass = New!DecalPass(this, gbuffer);
@@ -159,6 +162,8 @@ class DeferredRenderer: Renderer
         if (profile == DeferredRendererProfile.HighQuality ||
             profile == DeferredRendererProfile.UltraQuality)
         {
+            psmPass.active = true;
+            dpsmPass.active = true;
             ssaoPass.active = true;
             decalPass.active = true;
             selfIlluminationPass.active = true;
@@ -202,6 +207,8 @@ class DeferredRenderer: Renderer
         }
         else if (profile == DeferredRendererProfile.LowQuality)
         {
+            psmPass.active = false;
+            dpsmPass.active = false;
             ssaoPass.active = false;
             decalPass.active = true;
             selfIlluminationPass.active = true;

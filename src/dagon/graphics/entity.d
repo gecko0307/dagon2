@@ -61,8 +61,10 @@ enum EntityLayer
 {
     /// Standard scene objects.
     Scene = 0,
+    
     /// Background objects rendered first.
     Background = 1,
+    
     /// Foreground objects rendered last.
     Foreground = 2
 }
@@ -72,8 +74,10 @@ enum EntityType
 {
     ///
     Default = 0,
+    
     ///
     Decal = 1,
+    
     ///
     NPRObject = 2
 }

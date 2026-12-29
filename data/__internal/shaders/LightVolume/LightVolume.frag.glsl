@@ -65,6 +65,7 @@ layout(set = 2, binding = 1) uniform sampler2D normalBuffer;
 layout(set = 2, binding = 2) uniform sampler2D roughnessMetallicBuffer;
 layout(set = 2, binding = 3) uniform sampler2D depthBuffer;
 layout(set = 2, binding = 4) uniform sampler2DArrayShadow dpsmShadowTextureArray;
+layout(set = 2, binding = 5) uniform sampler2DShadow psmShadowTexture;
 
 layout(std140, set = 3, binding = 0) uniform UniformBuffer
 {
@@ -76,13 +77,18 @@ layout(std140, set = 3, binding = 0) uniform UniformBuffer
     vec4 resolution;
     vec4 lightPosition;
     vec4 lightPositionWorld;
+    vec4 lightDirection;
     vec4 lightColor;
     vec4 lightParams; // volumeRadius, areaRadius, energy, paraboloid scale
+    vec4 lightSpotParams; // spotCosCutoff, spotCosInnerCutoff, 0, 0
     vec4 shadowTile; // x, y, size, atlas size
     uvec4 iparams;
 } ubo;
 
 #define LIGHT_TYPE_AREA_SPHERE 1
+#define LIGHT_TYPE_AREA_TUBE 2
+#define LIGHT_TYPE_SUN 3
+#define LIGHT_TYPE_SPOT 4
 
 layout(location = 0) out vec4 outColor;
 
@@ -101,7 +107,7 @@ vec3 lightRadianceAreaSphere(
     in float occlusion)
 {
     vec3 R = reflect(E, N);
-
+    
     vec3 f0 = mix(vec3(f0_scalar), baseColor, metallic);
 
     vec3 positionToLightSource = ubo.lightPosition.xyz - pos;
@@ -127,6 +133,64 @@ vec3 lightRadianceAreaSphere(
     
     // Based on Hanrahan-Krueger BRDF approximation of isotropic BSSRDF
     // 1.25 scale is used to (roughly) preserve base color
+    // fss90 used to "flatten" retroreflection based on roughness
+    float FL = schlickFresnel(NL);
+    float FV = schlickFresnel(NE);
+    float fss90 = LH * LH * max(roughness, 0.00001);
+    float fss = mix(1.0, fss90, FL) * mix(1.0, fss90, FV);
+    float ss = 1.25 * (fss * (1.0 / max(NL + NE, 0.1) - 0.5) + 0.5);
+    
+    vec3 diffuse = INVPI * baseColor * mix(kD * NL * occlusion, vec3(ss), subsurface) * (1.0 - metallic);
+
+    vec3 numerator = NDF * G * F;
+    float denominator = 4.0 * max(dot(N, E), 0.0) * NL;
+    vec3 specular = numerator / max(denominator, 0.00001);
+    
+    vec3 lightColorLinear = toLinear(ubo.lightColor.rgb);
+    
+    vec3 incomingLight = lightColorLinear * attenuation;
+    vec3 radiance = (diffuse * lightDiffuse + specular * lightSpecular * NL) * incomingLight;
+
+    return radiance;
+}
+
+vec3 lightRadianceSpot(
+    in vec3 pos, 
+    in vec3 N, 
+    in vec3 E, 
+    in vec3 baseColor,
+    in float f0_scalar,
+    in float roughness, 
+    in float metallic, 
+    in float subsurface,
+    in float occlusion)
+{
+    vec3 R = reflect(E, N);
+    
+    vec3 f0 = mix(vec3(f0_scalar), baseColor, metallic);
+
+    vec3 positionToLightSource = ubo.lightPosition.xyz - pos;
+    float distanceToLight = length(positionToLightSource);
+    vec3 L = normalize(positionToLightSource);
+    float attenuation = pow(clamp(1.0 - (distanceToLight / max(ubo.lightParams.x, 0.001)), 0.0, 1.0), 4.0) * ubo.lightParams.z;
+
+    float spotCos = clamp(dot(L, normalize(ubo.lightDirection.xyz)), 0.0, 1.0);
+    float spotValue = smoothstep(ubo.lightSpotParams.x, ubo.lightSpotParams.y, spotCos);
+    attenuation *= spotValue;
+
+    float NL = max(dot(N, L), 0.0);
+    float NE = max(dot(N, E), 0.0);
+    vec3 H = normalize(E + L);
+    float LH = max(dot(L, H), 0.0);
+
+    float NDF = distributionGGX(N, H, roughness);
+    float G = geometrySmith(N, E, L, roughness);
+    vec3 F = fresnel(max(dot(H, E), 0.0), f0);
+    
+    vec3 kD = vec3(1.0) - F;
+    
+    // Based on Hanrahan-Krueger BRDF approximation of isotropic BSSRDF
+    // 1.25 scale is used to (roughly) preserve albedo
     // fss90 used to "flatten" retroreflection based on roughness
     float FL = schlickFresnel(NL);
     float FV = schlickFresnel(NE);
@@ -182,16 +246,15 @@ float shadowMapDualParaboloid(vec3 worldPos, vec3 worldNormal)
     return shadow * 0.25;
 }
 
-/*
 float shadowMapPerspective(in vec3 worldPos)
 {
     vec4 clipPos = ubo.shadowMatrix * vec4(worldPos, 1.0);
     vec3 ndc = clipPos.xyz / clipPos.w;
     vec3 texCoord = ndc * 0.5 + 0.5;
-    float shadow = texture(shadowTexture, texCoord);
+    texCoord.y = 1.0 - texCoord.y;
+    float shadow = texture(psmShadowTexture, texCoord);
     return shadow;
 }
-*/
 
 void main()
 {
@@ -221,13 +284,15 @@ void main()
     float shadow = 1.0;
     if (ubo.iparams.y == 1)
         shadow = shadowMapDualParaboloid(worldPos, wN);
-    //else if (ubo.iparams.y == 2)
-    //    shadow = shadowMapPerspective(worldPos);
+    else if (ubo.iparams.y == 2)
+        shadow = shadowMapPerspective(worldPos);
     
     vec3 radiance;
     if (ubo.iparams.x == LIGHT_TYPE_AREA_SPHERE)
         radiance = lightRadianceAreaSphere(eyePos, N, E, baseColor, f0_scalar, roughness, metallic, sss, 1.0);
-    // TODO: support other light types
+    // TODO: LIGHT_TYPE_AREA_TUBE
+    else if (ubo.iparams.x == LIGHT_TYPE_SPOT)
+        radiance = lightRadianceSpot(eyePos, N, E, baseColor, f0_scalar, roughness, metallic, sss, 1.0);
     else
         radiance = vec3(0.0, 0.0, 0.0);
     

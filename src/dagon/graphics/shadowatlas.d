@@ -281,7 +281,7 @@ class ShadowAtlas: Owner
         foreach(entity; entities)
         {
             Light light = cast(Light)entity;
-            if (light is null || light.type == LightType.Sun)
+            if (light is null || light.type == LightType.Sun || light.type == LightType.Spot)
                 continue;
             
             light.shadowTile = ShadowAtlasTile.init;
