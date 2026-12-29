@@ -237,6 +237,12 @@ Recognized by the `Game` class, applied to the `Game.renderer`.
 * `tonemapping.look.power` -
 * `tonemapping.look.saturation` -
 
+* `vignette.enabled` - `0` or `1`, disable or enable vignetting. Default is `0`
+* `vignette.strength` - a number between `0.0` and `1.0`, opacity of the vignetting effect. Default is `1.0`
+* `vignette.size` - the size of the vignette in the form [width / 2, height / 2]. To make a vignette that starts fading in halfway between the center and edges of UV space you would pass in `[0.25, 0.25]`
+* `vignette.roundness` - how round the vignette will be. A value from `0` to `1` where `1` is perfectly round (forming a circle or oval) and `0` is not round at all (forming a square or rectangle)
+* `vignette.feathering` - UV distance at which the vignette stops fading in. The vignette will start fading in at the edge of the values provided by size, and will be fully faded in at `[size.x + feathering, size.y + feathering]`. A value of zero results in a hard edge
+
 * `lensDistortion.enabled` - `0` or `1`, disable or enable lens distortion filter. Default is `1` in high/ultra quality profile, and `0` in low quality profile
 * `lensDistortion.scale` - 
 * `lensDistortion.dispersion` - 

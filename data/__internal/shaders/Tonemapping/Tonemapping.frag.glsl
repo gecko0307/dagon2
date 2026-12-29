@@ -9,11 +9,13 @@ layout(set = 2, binding = 1) uniform sampler3D colorLookupTable;
 
 layout(std140, set = 3, binding = 0) uniform UniformBuffer
 {
-    uvec4 flags; // [0] - tonemapper function; [1] - color grading; [2] - gamma correction
+    uvec4 flags; // [0] - tonemapper function; [1] - color grading; [2] - gamma correction; [3] - vignette
     vec4 hdrClampingParams;
     vec4 agxOffset;
     vec4 agxSlope;
     vec4 agxPowerSat;
+    vec4 vignetteParams; // vec2 size, roundness, feathering
+    vec4 fparams1; // vignetteStrength, 0, 0, 0
 } ubo;
 
 layout(location = 0) in vec2 texCoords;
@@ -131,16 +133,54 @@ vec3 tonemapAgX(vec3 color, int look)
     return color;
 }
 
+// Based on distance functions found at:
+// http://iquilezles.org/www/articles/distfunctions/distfunctions.htm
+float sdSquare(vec2 point, float width)
+{
+    vec2 d = abs(point) - width;
+    return min(max(d.x,d.y), 0.0) + length(max(d, 0.0));
+}
+
+// Function by Tyler Lindberg
+// https://github.com/TyLindberg/glsl-vignette
+float vignette(vec2 uv, vec2 size, float roundness, float feathering)
+{
+    // Center UVs
+    uv -= 0.5;
+
+    // Shift UVs based on the larger of width or height
+    float minWidth = min(size.x, size.y);
+    uv.x = sign(uv.x) * clamp(abs(uv.x) - abs(minWidth - size.x), 0.0, 1.0);
+    uv.y = sign(uv.y) * clamp(abs(uv.y) - abs(minWidth - size.y), 0.0, 1.0);
+
+    // Signed distance calculation
+    float boxSize = minWidth * (1.0 - roundness);
+    float dist = sdSquare(uv, boxSize) - (minWidth * roundness);
+
+    return 1.0 - smoothstep(0.0, feathering, dist);
+}
+
 void main()
 {
-    vec4 inputColor = texture(colorBuffer, texCoords);
+    vec3 inputColor = texture(colorBuffer, texCoords).rgb;
+    
+    if (ubo.flags[3] != 0)
+    {
+        inputColor = mix(
+            inputColor, inputColor * vignette(
+                texCoords,
+                vec2(ubo.vignetteParams.x, ubo.vignetteParams.y),
+                ubo.vignetteParams.z, ubo.vignetteParams.w),
+            ubo.fparams1[0]);
+    }
+    
     vec3 outputColor;
     if (ubo.flags[0] == TONEMAPPER_NONE)
-        outputColor = clamp(inputColor.rgb, ubo.hdrClampingParams.x, ubo.hdrClampingParams.y);
+        outputColor = clamp(inputColor, ubo.hdrClampingParams.x, ubo.hdrClampingParams.y);
     else if (ubo.flags[0] == TONEMAPPER_AGX_BASE)
-        outputColor = tonemapAgX(inputColor.rgb, AGX_LOOK_BASE);
+        outputColor = tonemapAgX(inputColor, AGX_LOOK_BASE);
     else if (ubo.flags[0] == TONEMAPPER_AGX_CUSTOM)
-        outputColor = tonemapAgX(inputColor.rgb, AGX_LOOK_CUSTOM);
+        outputColor = tonemapAgX(inputColor, AGX_LOOK_CUSTOM);
     
     // 2.2 gamma transfer function (LUT color grading currently works only in gamma space)
     outputColor = pow(outputColor, vec3(1.0 / 2.2));

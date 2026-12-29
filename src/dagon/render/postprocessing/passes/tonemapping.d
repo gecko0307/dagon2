@@ -109,6 +109,8 @@ struct TonemappingShaderFragmentUniformBuffer
     Vector4f agxOffset;
     Vector4f agxSlope;
     Vector4f agxPowerSat;
+    Vector4f vignetteParams;
+    Vector4f fparams1;
 }
 
 class TonemappingShader: Shader
@@ -121,6 +123,11 @@ class TonemappingShader: Shader
     AgXLook look = AgXLookPreset.Punchy;
     bool linearOutput = false;
     Texture colorLookupTable;
+    bool vignette = false;
+    float vignetteStrength = 1.0f;
+    Vector2f vignetteSize = Vector2f(0.5f, 0.3f);
+    float vignetteRoundness = 1.0f;
+    float vignetteFeathering = 0.4f;
     
     this(GPU gpu, Owner owner)
     {
@@ -153,6 +160,9 @@ class TonemappingShader: Shader
         fsUBO.agxOffset = Vector4f(look.offset.x, look.offset.y, look.offset.z, 0.0f);
         fsUBO.agxSlope = Vector4f(look.slope.x, look.slope.y, look.slope.z, 0.0f);
         fsUBO.agxPowerSat = Vector4f(look.power.x, look.power.y, look.power.z, look.saturation);
+        
+        fsUBO.vignetteParams = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
+        fsUBO.fparams1 = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
     }
     
     override void bindParameters(GraphicsState* state)
@@ -182,6 +192,10 @@ class TonemappingShader: Shader
         }
         
         fsUBO.flags[2] = linearOutput;
+        fsUBO.flags[3] = vignette;
+        
+        fsUBO.vignetteParams = Vector4f(vignetteSize, vignetteRoundness, vignetteFeathering);
+        fsUBO.fparams1.x = vignetteStrength;
         
         //pass.bindUniformBuffer(PipelineStage.Vertex, 0, &vsUBO);
         pass.bindUniformBuffer(PipelineStage.Fragment, 0, &fsUBO);

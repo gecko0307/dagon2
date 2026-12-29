@@ -268,6 +268,17 @@ class Game: BaseGame
         if ("tonemapping.look.saturation" in rendererConfig.props)
             renderer.tonemappingPass.tonemappingShader.look.saturation = rendererConfig.props["tonemapping.look.saturation"].toFloat;
         
+        if ("vignette.enabled" in rendererConfig.props)
+            renderer.tonemappingPass.tonemappingShader.vignette = cast(bool)(rendererConfig.props["vignette.enabled"].toUInt);
+        if ("vignette.strength" in rendererConfig.props)
+            renderer.tonemappingPass.tonemappingShader.vignetteStrength = rendererConfig.props["vignette.strength"].toFloat;
+        if ("vignette.size" in rendererConfig.props)
+            renderer.tonemappingPass.tonemappingShader.vignetteSize = rendererConfig.props["vignette.size"].toVector2f;
+        if ("vignette.roundness" in rendererConfig.props)
+            renderer.tonemappingPass.tonemappingShader.vignetteRoundness = rendererConfig.props["vignette.roundness"].toFloat;
+        if ("vignette.feathering" in rendererConfig.props)
+            renderer.tonemappingPass.tonemappingShader.vignetteFeathering = rendererConfig.props["vignette.feathering"].toFloat;
+        
         if ("lensDistortion.enabled" in rendererConfig.props)
             renderer.lensDistortionPass.active = cast(bool)(rendererConfig.props["lensDistortion.enabled"].toUInt);
         if ("lensDistortion.scale" in rendererConfig.props)
