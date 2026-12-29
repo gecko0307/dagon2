@@ -281,6 +281,33 @@ class Game: BaseGame
         if ("lensDistortion.k2" in rendererConfig.props)
             renderer.lensDistortionPass.lensDistortionShader.k2 = rendererConfig.props["lensDistortion.k2"].toFloat;
         
+        if ("dof.enabled" in rendererConfig.props)
+            renderer.dofPass.active = cast(bool)(rendererConfig.props["dof.enabled"].toUInt);
+        if ("dof.autofocus" in rendererConfig.props)
+            renderer.dofPass.dofShader.autofocus = cast(bool)(rendererConfig.props["dof.autofocus"].toUInt);
+        if ("dof.focalDepth" in rendererConfig.props)
+            renderer.dofPass.dofShader.focalDepth = rendererConfig.props["dof.focalDepth"].toFloat;
+        if ("dof.focalLength" in rendererConfig.props)
+            renderer.dofPass.dofShader.focalLength = rendererConfig.props["dof.focalLength"].toFloat;
+        if ("dof.fStop" in rendererConfig.props)
+            renderer.dofPass.dofShader.fStop = rendererConfig.props["dof.fStop"].toFloat;
+        if ("dof.manual" in rendererConfig.props)
+            renderer.dofPass.dofShader.manual = cast(bool)(rendererConfig.props["dof.manual"].toUInt);
+        if ("dof.nearStart" in rendererConfig.props)
+            renderer.dofPass.dofShader.nearStart = rendererConfig.props["dof.nearStart"].toFloat;
+        if ("dof.nearDistance" in rendererConfig.props)
+            renderer.dofPass.dofShader.nearDistance = rendererConfig.props["dof.nearDistance"].toFloat;
+        if ("dof.farStart" in rendererConfig.props)
+            renderer.dofPass.dofShader.farStart = rendererConfig.props["dof.farStart"].toFloat;
+        if ("dof.farDistance" in rendererConfig.props)
+            renderer.dofPass.dofShader.farDistance = rendererConfig.props["dof.farDistance"].toFloat;
+        if ("dof.circleOfConfusion" in rendererConfig.props)
+            renderer.dofPass.dofShader.circleOfConfusion = rendererConfig.props["dof.circleOfConfusion"].toFloat;
+        if ("dof.pentagonBokeh" in rendererConfig.props)
+            renderer.dofPass.dofShader.pentagonBokeh = cast(bool)(rendererConfig.props["dof.pentagonBokeh"].toUInt);
+        if ("dof.pentagonBokehFeather" in rendererConfig.props)
+            renderer.dofPass.dofShader.pentagonBokehFeather = rendererConfig.props["dof.pentagonBokehFeather"].toFloat;
+        
         if ("antialiasing" in rendererConfig.props)
         {
             uint aa = rendererConfig.props["antialiasing"].toUInt;
