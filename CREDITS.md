@@ -22,6 +22,7 @@
 * Cubemap prefiltering shader is based on the code by [Joey de Vries](https://learnopengl.com/)
 * Hammersley point set calculation is based on the radical inverse function by [Holger Dammertz](http://holger.dammertz.org/stuff/notes_HammersleyOnHemisphere.html)
 * AgX tonemapper is based on the code by [Don McCurdy](https://github.com/mrdoob), which in turn is based on Blender and Filament implementations
+* Vignette shader by [Tyler Lindberg](https://github.com/TyLindberg)
 * OpenXR binding is a fork of [OpenXR-D](https://github.com/infinityplusb/OpenXR-D) by infinityplusb
 
 ## Third-party libraries
