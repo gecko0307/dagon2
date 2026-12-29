@@ -46,8 +46,8 @@ If you like Dagon, support it on [Patreon](https://www.patreon.com/gecko0307) or
 * Deferred decals with normal mapping and PBR material properties
 * Physically-based stochastic screen-space reflections
 * Hair rendering using Kajiya-Kay anisotropic BRDF
-* Cinematic post-processing
-* Subpixel Morphological Anti-Aliasing (SMAA) support
+* Cinematic post-processing (depth of field, lens distortion, motion blur, vignetting, color correction, LUT, contrast adaptive sharpening)
+* Subpixel Morphological Anti-Aliasing (SMAA)
 * Input from keyboard, mouse and up to 4 gamepads. Input manager with abstract bindings and file-based configuration
 * Graphics tablet input (Windows-only)
 * Ownership memory model
