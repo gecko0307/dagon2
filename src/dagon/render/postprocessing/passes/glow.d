@@ -257,7 +257,7 @@ class GlowPass: RenderPass
     GlowShader glowShader;
     
     /// Resolution of the glow buffers relative to the screen, (0, 1].
-    float viewScale = 0.33f;
+    float viewScale = 0.5f;
     
     /// Number of blur iterations. The sampling step grows with each one.
     uint radius = 5;
