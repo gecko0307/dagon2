@@ -129,7 +129,7 @@ class AmbientShader: Shader
         }
         else
         {
-            pass.bindDefaultTexture(PipelineStage.Fragment, 4);
+            pass.bindDefaultCubeTexture(PipelineStage.Fragment, 4);
             fsUBO.flags[1] = 0;
         }
         
@@ -139,7 +139,7 @@ class AmbientShader: Shader
             fsUBO.flags[0] |= AmbientTextureFlags.HasIrradianceTexture;
         }
         else
-            pass.bindDefaultTexture(PipelineStage.Fragment, 5);
+            pass.bindDefaultCubeTexture(PipelineStage.Fragment, 5);
         
         if (brdfLUT && scene.brdfLUTEnabled)
         {

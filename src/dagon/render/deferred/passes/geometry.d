@@ -214,7 +214,7 @@ class GeometryShader: Shader
             fsUBO.flags[GeomFlags.Texture] |= GeomTextureFlags.HasSkyboxTexture;
         }
         else
-            pass.bindDefaultTexture(PipelineStage.Fragment, 5);
+            pass.bindDefaultCubeTexture(PipelineStage.Fragment, 5);
         
         // SSS
         if (material.subsurfaceScatteringTexture)

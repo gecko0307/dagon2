@@ -170,6 +170,18 @@ abstract class RenderPass: Owner
     }
     
     /**
+     * Binds the default cubemap and sampler to the specified pipeline stage and binding slot.
+     *
+     * Params:
+     *   stage = The pipeline stage (Vertex or Fragment).
+     *   binding = The binding slot index.
+     */
+    void bindDefaultCubeTexture(PipelineStage stage, uint binding)
+    {
+        bindTexture(stage, binding, renderer.gpu.defaultCubeTexture, renderer.gpu.defaultSampler);
+    }
+    
+    /**
      * Binds a texture and sampler to the specified pipeline stage and binding slot.
      *
      * Params:

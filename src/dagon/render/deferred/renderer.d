@@ -178,6 +178,7 @@ class DeferredRenderer: Renderer
             fogPass.active = true;
             sslrPass.active = true;
             reflectionPass.active = true;
+            glowPass.active = false;
             dofPass.active = true;
             motionBlurPass.active = true;
             tonemappingPass.active = true;

@@ -205,7 +205,7 @@ class HairShader: Shader
         }
         else
         {
-            pass.bindDefaultTexture(PipelineStage.Fragment, 2);
+            pass.bindDefaultCubeTexture(PipelineStage.Fragment, 2);
         }
         
         pass.bindUniformBuffer(PipelineStage.Vertex, 0, &vsUBO);

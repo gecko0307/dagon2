@@ -90,6 +90,9 @@ class GPU: Owner
     /// Default 3D texture for fallback sampling operations.
     SDL_GPUTexture* default3DTexture;
     
+    /// Fallback for unused cubemap samplers.
+    SDL_GPUTexture* defaultCubeTexture;
+    
     /// Default sampler for fallback sampling operations.
     SDL_GPUSampler* defaultSampler;
     
@@ -151,6 +154,16 @@ class GPU: Owner
             SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, toStringz(backendStr));
             if (backend == GPUBackend.Vulkan)
                 SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+            
+            // The resampling compute shaders write to storage images of any format.
+            // VkPhysicalDeviceFeatures is an array of 55 VkBool32 flags,
+            // number 32 of which is shaderStorageImageWriteWithoutFormat.
+            uint[55] vulkanFeatures = 0;
+            vulkanFeatures[32] = 1;
+            SDL_GPUVulkanOptions vulkanOptions;
+            vulkanOptions.vulkan_api_version = 1 << 22; // VK_API_VERSION_1_0
+            vulkanOptions.vulkan_10_physical_device_features = vulkanFeatures.ptr;
+            SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vulkanOptions);
             
             if (application.useOpenXR)
             {
@@ -252,6 +265,11 @@ class GPU: Owner
             };
             default3DTexture = SDL_CreateGPUTexture(device, &texture3DCreateInfo);
             
+            SDL_GPUTextureCreateInfo textureCubeCreateInfo = textureCreateInfo;
+            textureCubeCreateInfo.type = SDL_GPU_TEXTURETYPE_CUBE;
+            textureCubeCreateInfo.layer_count_or_depth = 6;
+            defaultCubeTexture = SDL_CreateGPUTexture(device, &textureCubeCreateInfo);
+            
             SDL_GPUSamplerCreateInfo samplerCreateInfo = {
                 min_filter: SDL_GPU_FILTER_NEAREST,
                 mag_filter: SDL_GPU_FILTER_NEAREST,
@@ -283,6 +301,9 @@ class GPU: Owner
         
         if (defaultTexture)
             SDL_ReleaseGPUTexture(device, defaultTexture);
+        
+        if (defaultCubeTexture)
+            SDL_ReleaseGPUTexture(device, defaultCubeTexture);
         
         if (defaultSampler)
             SDL_ReleaseGPUSampler(device, defaultSampler);
