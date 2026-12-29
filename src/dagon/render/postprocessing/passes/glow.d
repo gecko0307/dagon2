@@ -25,13 +25,6 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 */
 
-/**
- * Glow (bloom) post-processing effect, ported from Dagon 1.x.
- *
- * Bright areas of the HDR image are extracted into a downscaled buffer,
- * blurred with an iterated separable Gaussian filter and added back
- * to the image. The pass must run before tone mapping.
- */
 module dagon.render.postprocessing.passes.glow;
 
 import dlib.core.memory;
@@ -54,7 +47,6 @@ struct GlowShaderUniformBuffer
     Vector4f params;
 }
 
-/// Base class for the shaders of the glow effect.
 abstract class GlowBaseShader: Shader
 {
    protected:
@@ -152,7 +144,6 @@ class GlowShader: GlowBaseShader
     }
 }
 
-/// Fullscreen subpass of the glow effect: one shader, one color target.
 class GlowSubpass: RenderPass
 {
    protected:
@@ -231,10 +222,6 @@ class GlowSubpass: RenderPass
     }
 }
 
-/**
- * Glow post-processing effect.
- * It is disabled by default.
- */
 class GlowPass: RenderPass
 {
    protected:

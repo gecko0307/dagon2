@@ -36,8 +36,7 @@ If you like Dagon, support it on [Patreon](https://www.patreon.com/gecko0307) or
 * Mailbox Vsync support
 * Hybrid rendering pipeline: deferred for opaque materials, forward for transparent materials and materials with custom shaders
 * Physically based rendering (PBR) with GGX microfacet BRDF. Metallic-roughness workflow
-* HDR rendering with all industry-standard tonemapping operators, including Reinhard, Hable/Uncharted, Unreal, ACES, Uchimura, AgX and Khronos PBR Neutral. Automatic exposure support
-* HDR displays (scRGB) support
+* HDR rendering with AgX tonemapper. HDR displays (scRGB) support
 * HDRI environment maps. Equirectangular HDRI to cubemap conversion. GPU-based cubemap prefiltering with importance sampling. Loading prebaked cubemaps from DDS or KTX files
 * Directional lights with cascaded shadow maps (CSM)
 * Spherical area lights with virtualized dual-paraboloid shadow maps (VDPSM)
@@ -46,7 +45,7 @@ If you like Dagon, support it on [Patreon](https://www.patreon.com/gecko0307) or
 * Deferred decals with normal mapping and PBR material properties
 * Physically-based stochastic screen-space reflections
 * Hair rendering using Kajiya-Kay anisotropic BRDF
-* Cinematic post-processing (depth of field, lens distortion, motion blur, vignetting, color correction, LUT, contrast adaptive sharpening)
+* Cinematic post-processing (depth of field, lens distortion, motion blur, glow, vignetting, color correction, LUT, contrast adaptive sharpening)
 * Subpixel Morphological Anti-Aliasing (SMAA)
 * Input from keyboard, mouse and up to 4 gamepads. Input manager with abstract bindings and file-based configuration
 * Graphics tablet input (Windows-only)
