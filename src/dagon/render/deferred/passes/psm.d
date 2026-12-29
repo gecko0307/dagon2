@@ -57,18 +57,16 @@ struct PSMShaderVertexUniformBuffer
     Matrix4x4f projectionMatrix;
 }
 
-/*
 @Std140Guaranteed
 struct PSMShaderFragmentUniformBuffer
 {
 }
-*/
 
 class PSMShader: Shader
 {
    protected:
     PSMShaderVertexUniformBuffer vsUBO;
-    //PSMShaderFragmentUniformBuffer fsUBO;
+    PSMShaderFragmentUniformBuffer fsUBO;
     
    public:
     
@@ -105,6 +103,7 @@ class PSMShader: Shader
         vsUBO.projectionMatrix = psm.projectionMatrix;
         
         pass.bindUniformBuffer(PipelineStage.Vertex, 0, &vsUBO);
+        //pass.bindUniformBuffer(PipelineStage.Fragment, 0, &fsUBO);
     }
 }
 

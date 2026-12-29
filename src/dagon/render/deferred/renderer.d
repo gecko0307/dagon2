@@ -57,6 +57,7 @@ import dagon.render.postprocessing.context;
 import dagon.render.postprocessing.passes.reflection;
 import dagon.render.postprocessing.passes.sslr;
 import dagon.render.postprocessing.passes.npr;
+import dagon.render.postprocessing.passes.dof;
 import dagon.render.postprocessing.passes.motionblur;
 import dagon.render.postprocessing.passes.lensdistortion;
 import dagon.render.postprocessing.passes.tonemapping;
@@ -99,6 +100,7 @@ class DeferredRenderer: Renderer
     SMAAPass smaaPass;
     SharpeningPass sharpeningPass;
     LensDistortionPass lensDistortionPass;
+    DoFPass dofPass;
     MotionBlurPass motionBlurPass;
     PresentPass presentPass;
     
@@ -148,6 +150,7 @@ class DeferredRenderer: Renderer
         fxaaPass = New!FXAAPass(this, ppContext);
         smaaPass = New!SMAAPass(this, ppContext);
         lensDistortionPass = New!LensDistortionPass(this, ppContext);
+        dofPass = New!DoFPass(this, ppContext);
         motionBlurPass = New!MotionBlurPass(this, ppContext);
         sharpeningPass = New!SharpeningPass(this, ppContext);
         presentPass = New!PresentPass(this, ppContext);
@@ -172,12 +175,15 @@ class DeferredRenderer: Renderer
             fogPass.active = true;
             sslrPass.active = true;
             reflectionPass.active = true;
+            dofPass.active = true;
             motionBlurPass.active = true;
             tonemappingPass.active = true;
             lensDistortionPass.active = true;
             fxaaPass.active = false;
             smaaPass.active = true;
             sharpeningPass.active = true;
+            
+            // TODO: DoF options
             
             motionBlurPass.motionBlurShader.samples = 16;
             motionBlurPass.motionBlurShader.shutterFramerate = 30;
@@ -217,6 +223,7 @@ class DeferredRenderer: Renderer
             fogPass.active = true;
             sslrPass.active = false;
             reflectionPass.active = false;
+            dofPass.active = false;
             motionBlurPass.active = false;
             tonemappingPass.active = true;
             lensDistortionPass.active = false;
@@ -226,6 +233,8 @@ class DeferredRenderer: Renderer
             
             ssaoPass.ssaoShader.temporalAccumulation = true;
             ssaoDenoisePass.active = false;
+            
+            // TODO: DoF options
             
             motionBlurPass.motionBlurShader.samples = 16;
             motionBlurPass.motionBlurShader.shutterFramerate = 30;
