@@ -98,10 +98,10 @@ class DeferredRenderer: Renderer
     TonemappingPass tonemappingPass;
     FXAAPass fxaaPass;
     SMAAPass smaaPass;
-    SharpeningPass sharpeningPass;
-    LensDistortionPass lensDistortionPass;
     DoFPass dofPass;
+    LensDistortionPass lensDistortionPass;
     MotionBlurPass motionBlurPass;
+    SharpeningPass sharpeningPass;
     PresentPass presentPass;
     
     DeferredRendererProfile profile;
@@ -149,8 +149,8 @@ class DeferredRenderer: Renderer
         tonemappingPass = New!TonemappingPass(this, ppContext);
         fxaaPass = New!FXAAPass(this, ppContext);
         smaaPass = New!SMAAPass(this, ppContext);
-        lensDistortionPass = New!LensDistortionPass(this, ppContext);
         dofPass = New!DoFPass(this, ppContext);
+        lensDistortionPass = New!LensDistortionPass(this, ppContext);
         motionBlurPass = New!MotionBlurPass(this, ppContext);
         sharpeningPass = New!SharpeningPass(this, ppContext);
         presentPass = New!PresentPass(this, ppContext);
