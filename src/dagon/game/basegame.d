@@ -66,6 +66,9 @@ class BaseGame: Application
     /// Currently active World.
     World activeWorld;
     
+    ///
+    bool gscriptEnabled = true;
+    
     /// GScript3 engine.
     GScriptEngine gscript;
     
@@ -86,26 +89,32 @@ class BaseGame: Application
     {
         super(winWidth, winHeight, fullscreen, windowTitle, args);
         
-        gscript = New!GScriptEngine(eventManager, args, this);
-        gscript.vfs = vfs;
-        scriptProps = gscript.createGlobalObject("game");
+        if ("gscript.enabled" in config.props)
+            gscriptEnabled = cast(bool)(config.props["gscript.enabled"].toUInt);
         
-        bindScriptProp("configFilename", gsString(configFilename));
-        bindScriptProp("logLevel", gsNumber(logLevel));
-        GsDynamic[] gsArgs;
-        if (args.length > 0)
+        if (gscriptEnabled)
         {
-            gsArgs = gscript.vm.createArray(args.length);
-            foreach(i, v; args)
+            gscript = New!GScriptEngine(eventManager, args, this);
+            gscript.vfs = vfs;
+            scriptProps = gscript.createGlobalObject("game");
+            
+            bindScriptProp("configFilename", gsString(configFilename));
+            bindScriptProp("logLevel", gsNumber(logLevel));
+            GsDynamic[] gsArgs;
+            if (args.length > 0)
             {
-                gsArgs[i] = gsString(v);
+                gsArgs = gscript.vm.createArray(args.length);
+                foreach(i, v; args)
+                {
+                    gsArgs[i] = gsString(v);
+                }
             }
+            bindScriptProp("args", gsArray(gsArgs));
+            bindScriptProp("path", gsString(path));
+            bindScriptProp("directory", gsString(directory));
+            bindScriptProp("appDataFolderName", gsString(appDataFolderName));
+            bindScriptProp("customMountPaths", gsString(customMountPaths));
         }
-        bindScriptProp("args", gsArray(gsArgs));
-        bindScriptProp("path", gsString(path));
-        bindScriptProp("directory", gsString(directory));
-        bindScriptProp("appDataFolderName", gsString(appDataFolderName));
-        bindScriptProp("customMountPaths", gsString(customMountPaths));
     }
     
     /// Destructor. Releases VM and game-owned objects.

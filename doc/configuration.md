@@ -176,7 +176,11 @@ Event manager settings:
 
 * `events.keyRepeat` - enable repeated triggering of "key down" events when user presses and holds a key. This is generally only useful for text input in GUI applications. Default is `0`
 * `events.gamepadAxisThreshold` - defines maximum value of controller axis for normalization. Default is `32639`
-* `events.graphicsTablet.enabled` - `0` or `1`, disable or enable graphics tablet events (if device is available). Default is `1`.
+* `events.graphicsTablet.enabled` - `0` or `1`, disable or enable graphics tablet events (if device is available). Default is `1`
+
+Scripting engine settings:
+
+* `gscript.enabled` - `0` or `1`, disable or enable scripting. If this set to `0`, `BaseGame.gscript` will not be available. Default is `1`.
 
 ### render.conf
 
