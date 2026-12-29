@@ -228,6 +228,23 @@ class Game: BaseGame
         if ("sslr.blurRadius" in rendererConfig.props)
             renderer.reflectionPass.reflectionShader.blurRadius = max2(1, rendererConfig.props["sslr.blurRadius"].toUInt);
         
+        if ("glow.enabled" in rendererConfig.props)
+            renderer.glowPass.active = cast(bool)(rendererConfig.props["glow.enabled"].toUInt);
+        if ("glow.viewScale" in rendererConfig.props)
+            renderer.glowPass.viewScale = clamp(rendererConfig.props["glow.viewScale"].toFloat, 0.05f, 1.0f);
+        if ("glow.threshold" in rendererConfig.props)
+            renderer.glowPass.brightPassShader.threshold = rendererConfig.props["glow.threshold"].toFloat;
+        if ("glow.intensity" in rendererConfig.props)
+            renderer.glowPass.glowShader.intensity = rendererConfig.props["glow.intensity"].toFloat;
+        if ("glow.maxEnergy" in rendererConfig.props)
+            renderer.glowPass.brightPassShader.maxEnergy = max2(0.0f, rendererConfig.props["glow.maxEnergy"].toFloat);
+        if ("glow.softKnee" in rendererConfig.props)
+            renderer.glowPass.brightPassShader.softKnee = clamp(rendererConfig.props["glow.softKnee"].toFloat, 0.0f, 1.0f);
+        if ("glow.radius" in rendererConfig.props)
+            renderer.glowPass.radius = rendererConfig.props["glow.radius"].toUInt;
+        if ("glow.normalizedRadius" in rendererConfig.props)
+            renderer.glowPass.normalizedRadius = rendererConfig.props["glow.normalizedRadius"].toFloat;
+        
         if ("motionBlur.enabled" in rendererConfig.props)
             renderer.motionBlurPass.active = cast(bool)(rendererConfig.props["motionBlur.enabled"].toUInt);
         if ("motionBlur.samples" in rendererConfig.props)

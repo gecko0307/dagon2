@@ -57,6 +57,7 @@ import dagon.render.postprocessing.context;
 import dagon.render.postprocessing.passes.reflection;
 import dagon.render.postprocessing.passes.sslr;
 import dagon.render.postprocessing.passes.npr;
+import dagon.render.postprocessing.passes.glow;
 import dagon.render.postprocessing.passes.dof;
 import dagon.render.postprocessing.passes.motionblur;
 import dagon.render.postprocessing.passes.lensdistortion;
@@ -95,6 +96,7 @@ class DeferredRenderer: Renderer
     SSLRPass sslrPass;
     ReflectionPass reflectionPass;
     NPRPass nprPass;
+    GlowPass glowPass;
     TonemappingPass tonemappingPass;
     FXAAPass fxaaPass;
     SMAAPass smaaPass;
@@ -146,6 +148,7 @@ class DeferredRenderer: Renderer
         sslrPass = New!SSLRPass(this, ppContext);
         reflectionPass = New!ReflectionPass(this, ppContext);
         nprPass = New!NPRPass(this, ppContext);
+        glowPass = New!GlowPass(this, ppContext);
         tonemappingPass = New!TonemappingPass(this, ppContext);
         fxaaPass = New!FXAAPass(this, ppContext);
         smaaPass = New!SMAAPass(this, ppContext);
@@ -223,6 +226,7 @@ class DeferredRenderer: Renderer
             fogPass.active = true;
             sslrPass.active = false;
             reflectionPass.active = false;
+            glowPass.active = false;
             dofPass.active = false;
             motionBlurPass.active = false;
             tonemappingPass.active = true;

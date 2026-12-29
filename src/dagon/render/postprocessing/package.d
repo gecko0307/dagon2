@@ -37,5 +37,6 @@ public
     import dagon.render.postprocessing.passes.sharpening;
     import dagon.render.postprocessing.passes.sslr;
     import dagon.render.postprocessing.passes.npr;
+    import dagon.render.postprocessing.passes.glow;
     import dagon.render.postprocessing.passes.present;
 }
