@@ -22,7 +22,7 @@ The first milestone for Dagon 2.0 is implementing a direct SDL GPU port of the d
 - [ ] Hair pass
 - [x] Fog pass
 - [ ] Particles pass
-- [ ] DoF pass
+- [x] DoF pass
 - [x] Motion blur pass
 - [x] Lens distortion pass
 - [ ] Glow pass

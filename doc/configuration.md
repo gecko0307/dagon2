@@ -244,6 +244,20 @@ Recognized by the `Game` class, applied to the `Game.renderer`.
 * `lensDistortion.k1` - 
 * `lensDistortion.k2` - 
 
+* `dof.enabled` - `0` or `1`, disable or enable depth of field filter. Default is `0`
+* `dof.autofocus` - `0` or `1`, automatically determine focal depth based on distance to the point in the middle of the screen. If this is set to `0`, `dof.focalDepth` is used. Default is `1`
+* `dof.focalDepth` - the distance between the back focal plane (sensor) and the front focal plane (main focal point). Used only in manual focusing mode. Measured in meters. Default is `1.0`
+* `dof.focalLength` - the distance between the lens's optical center and the sensor when focused at infinity. Measured in millimeters. Default is `20`
+* `dof.fStop` - the relative aperture of the lens, controls the depth of field. Default is `16` (f/16)
+* `dof.circleOfConfusion` - the maximum diameter of a blur spot on an image that the human eye still perceives as sharp. Measured in millimeters. Default is `0.03`
+* `dof.pentagonBokeh` - `0` or `1`, use pentagon-shaped aperture instead of a circular aperture. Default is `0`
+* `dof.pentagonBokehFeather` - a number between `0.0` and `1.0`, feathering (smoothing) factor of pentagon-shaped bokeh edges. Default is `0.4`
+* `dof.manual` - `0` or `1`, use manual depth of field mode. Default is `0`
+* `dof.nearStart` - near-side sharpness threshold
+* `dof.nearDistance` - the distance at which near-side focus blur reaches its maximum
+* `dof.farStart` - far-side sharpness threshold
+* `dof.farDistance` - the distance at which far-side focus blur reaches its maximum
+
 * `antialiasing` - numeric constant, anti-aliasing algorithm. Default is `SMAA` in high/ultra quality profile, and `FXAA` in low quality profile. Supported values are:
   * `None` = `0` - disable anti-aliasing
   * `FXAA` = `1` - fast approximate anti-aliasing
