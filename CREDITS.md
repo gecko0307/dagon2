@@ -16,6 +16,8 @@
 * VNDF sampling is based on the code by [Jonathan Dupuy](https://github.com/jdupuy) and [Anis Benyoub](https://github.com/AnisB)
 * FXAA 3.11 implementation is based on the code by Timothy Lottes (NVIDIA)
 * SMAA implementation is based on the code by [Jorge Jimenez](https://github.com/iryoku), Jose I. Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez
+* Depth of field effect is based on the code by [Martins Upitis](https://github.com/martinsh)
+* Lens distortion effect is based on the code by [Jaume Sanchez](https://github.com/spite)
 * Sharpening shader is based on AMD's [FidelityFX™ CAS](https://gpuopen.com/fidelityfx-cas/)
 * Cubemap prefiltering shader is based on the code by [Joey de Vries](https://learnopengl.com/)
 * Hammersley point set calculation is based on the radical inverse function by [Holger Dammertz](http://holger.dammertz.org/stuff/notes_HammersleyOnHemisphere.html)
