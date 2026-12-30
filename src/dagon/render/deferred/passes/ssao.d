@@ -74,10 +74,13 @@ class SSAOShader: Shader
     bool disableAccumulationForNextFrame = false;
     
    public:
+    
     /// Occlusion radius in world units.
     float radius = 1.0f;
+    
     /// Contrast. 1.0 is physically correct.
-    float power = 1.5f;
+    float power = 1.0f;
+    
     uint numSamplesMax = 40;
     uint numSamplesMin = 20;
     bool temporalAccumulation = false;

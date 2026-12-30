@@ -204,8 +204,8 @@ Recognized by the `Game` class, applied to the `Game.renderer`.
 * `ssao.enabled` - `0` or `1`, disable or enable screen-space ambient occlusion. Default is `1` in high/ultra quality profile, and `0` in low quality profile
 * `ssao.samplesMin` - minimum number of SSAO integration samples per pixel. Default is `20` in high/ultra quality profile, and `10` in low quality profile
 * `ssao.samplesMax` - maximum number of SSAO integration samples per pixel. Default is `40` in high/ultra quality profile, and `10` in low quality profile
-* `ssao.radius` - maximum radius of occlusion detection for SSAO
-* `ssao.power` - SSAO power. The greater is power, the more pronounced is the occlusion effect
+* `ssao.radius` - maximum radius of occlusion detection in world units. Default is `1.0`
+* `ssao.power` - SSAO power. The greater is power, the sharper is the occlusion effect. Default is `1.0`
 * `ssao.temporalAccumulation` - `0` or `1`
 * `ssao.denoise` - `0` or `1`
 * `ssao.halfResolution` - `0` or `1`
