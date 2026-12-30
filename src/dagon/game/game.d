@@ -155,6 +155,7 @@ class Game: BaseGame
         rendererConfig.props.set(DPropType.Number, "GPUImage", "1");
         rendererConfig.props.set(DPropType.Number, "Hald", "2");
         rendererConfig.props.set(DPropType.Number, "Texture3D", "3");
+        rendererConfig.props.set(DPropType.Number, "CUBE", "4");
         
         foreach(fs; vfs.mounted)
         {
@@ -337,7 +338,7 @@ class Game: BaseGame
                 if ("lut.format" in rendererConfig.props)
                 {
                     auto fmt = rendererConfig.props["lut.format"].toUInt;
-                    if (fmt > LUTFormat.Texture3D)
+                    if (fmt > LUTFormat.CUBE)
                     {
                         logError("Invalid LUT format specified for \"", lutFilename, "\": ", fmt);
                         lutFormatValid = false;

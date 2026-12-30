@@ -55,6 +55,7 @@ import dagon.resource.dds;
 import dagon.resource.ktx;
 import dagon.resource.hdr;
 import dagon.resource.png;
+import dagon.resource.cube;
 
 ///
 __gshared bc7enc_compress_block_params bc7Params;
@@ -247,6 +248,9 @@ class TextureAsset: Asset
                 case ImageFileFormat.PNG:
                     // Use custom PNG decoder because of conversion bugs in SDL_Image
                     loaded = loadPNG(istrm, &buffer);
+                    break;
+                case ImageFileFormat.CUBE:
+                    loaded = loadCUBE(istrm, &buffer);
                     break;
                 default:
                     if (isSupportedImageFormat(extension))

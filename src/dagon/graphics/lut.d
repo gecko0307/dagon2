@@ -47,7 +47,10 @@ enum LUTFormat
     Hald = 2,
     
     /// 3D texture.
-    Texture3D = 3
+    Texture3D = 3,
+    
+    /// CUBE.
+    CUBE = 4
 }
 
 /**
@@ -55,18 +58,18 @@ enum LUTFormat
  * GPUImage is a popular image processing framework for iOS and Android.
  * Its LUT filter uses a 512x512 image to encode a color space transform.
  */
-void convertGPUImageLUTto3DTexture(TextureBuffer* lut)
+bool convertGPUImageLUTto3DTexture(TextureBuffer* lut)
 {
     if (lut.size.width != 512 || lut.size.height != 512)
     {
         logError("GPUImage LUT size should be 512x512");
-        return;
+        return false;
     }
     
     if (lut.format.format != SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
     {
         logError("GPUImage LUT should be SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM");
-        return;
+        return false;
     }
     
     uint numChannels = lut.format.numChannels;
@@ -112,4 +115,6 @@ void convertGPUImageLUTto3DTexture(TextureBuffer* lut)
     Delete(lut.data);
     
     *lut = lut3D;
+    
+    return true;
 }

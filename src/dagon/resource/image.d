@@ -100,6 +100,7 @@ ImageFileFormat imageFormatByExtension(string formatExtension)
         case ".ktx": return ImageFileFormat.KTX;
         case ".ktx2": return ImageFileFormat.KTX2;
         case ".hdr": return ImageFileFormat.HDR;
+        case ".cube": return ImageFileFormat.CUBE;
         default: return ImageFileFormat.Unknown;
     }
 }

@@ -194,6 +194,7 @@ enum ImageFileFormat
     PCX,
     LBM,
     ICO,
+    CUBE,
     JPG = JPEG,
     WEBP = WebP,
     TIF = TIFF,
@@ -1411,6 +1412,7 @@ class Application: EventListener, Updateable
         _imageFileFormatSupported[ImageFileFormat.PCX] = true;
         _imageFileFormatSupported[ImageFileFormat.LBM] = true;
         _imageFileFormatSupported[ImageFileFormat.ICO] = true;
+        _imageFileFormatSupported[ImageFileFormat.CUBE] = true;
         if (loadedKTXSupport != KTXSupport.noLibrary)
         {
             _imageFileFormatSupported[ImageFileFormat.KTX] = true;
