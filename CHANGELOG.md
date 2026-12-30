@@ -51,6 +51,8 @@ Dagon 2.0.1 - TBD
   - Subpixel Morphological Anti-Aliasing (SMAA) support
   - Radial optical distortion support
   - Direct GPUImage LUT support was removed, it now requires conversion to 3D LUT
+  - CUBE format support for color correction
+  - Linear color correction process (set `cc.linear` to `true` in `render.conf`)
 - **Physics**
   - Jolt Physics is now built-in as `dagon.jolt` package
   - Improved Jolt character controller: ladders support
