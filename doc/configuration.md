@@ -285,6 +285,20 @@ Recognized by the `Game` class, applied to the `Game.renderer`.
 * `sharpening.enabled` - `0` or `1`, disable or enable sharpening filter. Default is `1` in high/ultra quality profile, and `0` in low quality profile
 * `sharpening.strength` -
 
+* `cc.enabled` - `0` or `1`, disable or enable color correction. If enabled, the following color correction settings are applied. Default is `0`
+* `cc.brightness` - scales overall lightness of a scene. `0.0` is identity brightness, negative values make the image darker, positive values make the image brighter. Default is `0.0`
+* `cc.contrast` - adjusts difference between dark and bright regions. `1.0` is identity contrast, smaller values decrease contrast, larger values increase contrast. Default is `1.0`
+* `cc.saturation` - scales color intensity. `1.0` is identity saturation, smaller values desaturate the image (`0.0` gives monochrome look), larger values oversaturate the image. Default is `1.0`
+* `cc.colorMatrix` - 4x4 row-major color correction matrix that overrides brightness/contrast/saturation, if specified. Directly used to transform the input color
+
+* `lut.enabled` - `0` or `1`, disable or enable LUT color grading. If LUT is used, `cc.*` parameters are ignored, and color adjustment is overridden with color lookup from a texture. Default is `0`
+* `lut.file` - path to the LUT file, usually a lossless image that encodes a 3D color space. This parameter supports DDS 3D texture and GPUImage LUT. The loaded LUT is automatically converted to 3D texture, enabling efficient trilinear sampling in the shader
+* `lut.format` - numeric constant. Specifies format of the color LUT. Default is `2`
+  * `Undefined` = `0` - unknown format. This means that LUT will be loaded but not applied; usage is application-specific. The loaded LUT asset is available as `BaseGame.colorLUT`
+  * `GPUImage` = `1` - [GPUImage](https://github.com/bradlarson/gpuimage) LUT. Use `data/__internal/textures/lut.png` as an identity GPUImage LUT
+  * `Hald` = `2` - [Hald CLUT](https://www.quelsolaar.com/technology/clut.html). Use `data/__internal/textures/hald_clut.png` as an identity Hald CLUT
+  * `Texture3D` = `3` - 3D texture. Used directly without conversion. Specify this if the LUT is stored as a 3D texture in DDS or KTX container
+
 ### input.conf
 
 `input.conf` contains input bindings recognized by the `InputManager` class.

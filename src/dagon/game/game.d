@@ -322,9 +322,10 @@ class Game: BaseGame
         if ("cc.colorMatrix" in rendererConfig.props)
             renderer.tonemappingPass.tonemappingShader.colorMatrix = rendererConfig.props["cc.colorMatrix"].toMatrix4x4f;
         
+        bool lutEnabled = false;
         if ("lut.enabled" in rendererConfig.props)
-            renderer.tonemappingPass.tonemappingShader.lutEnabled = cast(bool)(rendererConfig.props["lut.enabled"].toUInt);
-        if ("lut.file" in rendererConfig.props)
+            lutEnabled = cast(bool)(rendererConfig.props["lut.enabled"].toUInt);
+        if (lutEnabled && "lut.file" in rendererConfig.props)
         {
             string lutFilename = rendererConfig.props["lut.file"].toString;
             if (lutFilename.length)
@@ -334,7 +335,7 @@ class Game: BaseGame
                 if ("lut.format" in rendererConfig.props)
                 {
                     auto fmt = rendererConfig.props["lut.format"].toUInt;
-                    if (fmt == 0 || fmt > LUTFormat.Texture3D)
+                    if (fmt > LUTFormat.Texture3D)
                     {
                         logError("Invalid LUT format specified for \"", lutFilename, "\": ", fmt);
                         lutFormatValid = false;
@@ -357,10 +358,13 @@ class Game: BaseGame
                     };
                     
                     colorLUT = assetManager.loadTexture(lutFilename, &lutConversionOptions, &lutCreationOptions);
-                    if (colorLUT.loaded)
-                        renderer.tonemappingPass.tonemappingShader.colorLookupTable = colorLUT.texture;
-                    else
+                    if (!colorLUT.loaded)
                         colorLUT = null;
+                    else if (lutFormat != LUTFormat.Undefined)
+                    {
+                        renderer.tonemappingPass.tonemappingShader.colorLookupTable = colorLUT.texture;
+                        renderer.tonemappingPass.tonemappingShader.lutEnabled = true;
+                    }
                 }
             }
         }
