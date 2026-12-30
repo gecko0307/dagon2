@@ -293,11 +293,12 @@ Recognized by the `Game` class, applied to the `Game.renderer`.
 
 * `lut.enabled` - `0` or `1`, disable or enable LUT color grading. If LUT is used, `cc.*` parameters are ignored, and color adjustment is overridden with color lookup from a texture. Default is `0`
 * `lut.file` - path to the LUT file, usually a lossless image that encodes a 3D color space. This parameter supports DDS 3D texture and GPUImage LUT. The loaded LUT is automatically converted to 3D texture, enabling efficient trilinear sampling in the shader
-* `lut.format` - numeric constant. Specifies format of the color LUT. Default is `2`
+* `lut.format` - numeric constant. Specifies the exchange format of the LUT. Default is `2`
   * `Undefined` = `0` - unknown format. This means that LUT will be loaded but not applied; usage is application-specific. The loaded LUT asset is available as `BaseGame.colorLUT`
   * `GPUImage` = `1` - [GPUImage](https://github.com/bradlarson/gpuimage) LUT. Use `data/__internal/textures/lut.png` as an identity GPUImage LUT
   * `Hald` = `2` - [Hald CLUT](https://www.quelsolaar.com/technology/clut.html). Use `data/__internal/textures/hald_clut.png` as an identity Hald CLUT
   * `Texture3D` = `3` - 3D texture. Used directly without conversion. Specify this if the LUT is stored as a 3D texture in DDS or KTX container
+  * `CUBE` = `4` - CUBE LUT. Loaded to RGBA32F 3D texture
 * `lut.linear` - `0` or `1`, disable or enable linear color input for LUT color grading. This should match LUT's own color space. Default is `0` which means gamma-corrected input is assumed
 
 ### input.conf
