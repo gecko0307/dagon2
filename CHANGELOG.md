@@ -32,7 +32,7 @@ Dagon 2.0.1 - TBD
   - HDR (scRGB) output
   - The renderer now uses separate irradiance cubemap
   - BRDF LUT is now generated at runtime instead of loading from `data/__internal`
-  - Temporal SSAO
+  - Ground-Truth Ambient Occlusion (GTAO) replaces the old spiral SSAO method, giving a lot less noise at larger occlusion radii
   - Fog effect is now applied in a separate pass. Ground fog support
   - Hair rendering using Kajiya-Kay anisotropic BRDF
   - Shadeless materials in deferred pipeline

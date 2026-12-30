@@ -63,7 +63,7 @@ Dagon's deferred pipeline supports subsurface scattering based on Hanrahan-Krueg
 
 Ambient occlusion is a simplest form of global illumination. Within this technique, it is assumed that the scene is uniformly lit with ambient light that is attenuated in cavities and corners. The ambient light usually takes form of a diffuse (Lambertian) IBL, and occlusion factor is used to darken it, much like a shadow map blocks a regular light on a surface.
 
-In Dagon, ambient occlusion is computed in screen space, by raymarchig the depth buffer in random directions on a hemisphere around each point. This is not perfectly accurate, but still gives a desent look in most usage scenarios. To reduce noise inherent to any stochastic solver, Dagon utilizes a temporal accumulation filter, averaging the occlusion factor over multiple frames using motion vectors and reprojection.
+Dagon 2 implements Ground Truth Ambient Occlusion (GTAO), introduced by Jimenez et al. [2016]. This method uses a radiometrically calibrated horizon-based formulation to match offline ray-traced AO. To reduce noise inherent to any stochastic solver, Dagon utilizes a temporal accumulation filter, averaging the occlusion factor over multiple frames using motion vectors and reprojection.
 
 In addition to the usual diffuse occlusion, Dagon supports approximated specular occlusion based on the formula suggested by Lagarde and de Rousiers [2014]:
 
@@ -115,3 +115,4 @@ Dagon also supports direct output to wide-gamut HDR swapchain without tone mappi
 - Melissa E. O'Neill, [PCG: A Family of Simple Fast Space-Efficient Statistically Good Algorithms for Random Number Generation](https://www.pcg-random.org/pdf/hmc-cs-2014-0905.pdf). Harvey Mudd College, Computer Science Department, USA, 2014.
 - Eric Heitz, [Sampling the GGX Distribution of Visible Normals](https://jcgt.org/published/0007/04/01/). Journal of Computer Graphics Techniques, 2018
 - Jonathan Dupuy, Anis Benyoub (Intel Corporation), [Sampling Visible GGX Normals with Spherical Caps](https://arxiv.org/abs/2306.05044), High-Performance Graphics 2023
+- Jorge Jimenez, Xian-Chun Wu, Angelo Pesce, Adrian Jarabo, [Practical Real-Time Strategies for Accurate Indirect Occlusion](https://www.activision.com/cdn/research/Practical_Real_Time_Strategies_for_Accurate_Indirect_Occlusion_NEW%20VERSION_COLOR.pdf), Activision Blizzard, Universidad de Zaragoza, I3A, 2016.
