@@ -201,20 +201,26 @@ void main()
     else if (ubo.flags[0] == TONEMAPPER_AGX_CUSTOM)
         outputColor = tonemapAgX(inputColor, AGX_LOOK_CUSTOM);
     
-    bool linearize = ubo.flags[2] != 0;
+    const bool linearOutput = ubo.flags[2] != 0;
+    const uint gradingMode = ubo.flags[1];
     
     // Color grading
-    if (ubo.flags[1] == 1)
+    if (gradingMode == 3)
     {
-        // 2.2 gamma transfer function (LUT color grading currently works only in gamma space)
+        // Use linear input
+        outputColor = ccLUT(outputColor, linearOutput);
+    }
+    else if (gradingMode == 2)
+    {
+        // Use gamma-corrected input
         outputColor = pow(outputColor, vec3(1.0 / 2.2));
-        outputColor = ccLUT(outputColor, linearize);
+        outputColor = ccLUT(outputColor, linearOutput);
     }
-    else if (ubo.flags[1] == 2)
+    else if (gradingMode == 1)
     {
-        outputColor = ccMatrix(outputColor, ubo.colorMatrix, linearize);
+        outputColor = ccMatrix(outputColor, ubo.colorMatrix, linearOutput);
     }
-    else if (!linearize)
+    else if (!linearOutput)
         outputColor = pow(outputColor, vec3(1.0 / 2.2));
     
     outColor = vec4(outputColor, 1.0);

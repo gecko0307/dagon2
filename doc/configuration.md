@@ -298,6 +298,7 @@ Recognized by the `Game` class, applied to the `Game.renderer`.
   * `GPUImage` = `1` - [GPUImage](https://github.com/bradlarson/gpuimage) LUT. Use `data/__internal/textures/lut.png` as an identity GPUImage LUT
   * `Hald` = `2` - [Hald CLUT](https://www.quelsolaar.com/technology/clut.html). Use `data/__internal/textures/hald_clut.png` as an identity Hald CLUT
   * `Texture3D` = `3` - 3D texture. Used directly without conversion. Specify this if the LUT is stored as a 3D texture in DDS or KTX container
+* `lut.linear` - `0` or `1`, disable or enable linear color input for LUT color grading. This should match LUT's own color space. Default is `0` which means gamma-corrected input is assumed
 
 ### input.conf
 

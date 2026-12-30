@@ -138,6 +138,7 @@ class TonemappingShader: Shader
     
     Texture colorLookupTable;
     bool lutEnabled = false;
+    bool lutLinear = false;
     
     this(GPU gpu, Owner owner)
     {
@@ -199,14 +200,17 @@ class TonemappingShader: Shader
         
         if (lutEnabled && colorLookupTable !is null)
         {
-            fsUBO.flags[1] = 1;
+            if (lutLinear)
+                fsUBO.flags[1] = 3;
+            else
+                fsUBO.flags[1] = 2;
             pass.bindTexture(PipelineStage.Fragment, 1, colorLookupTable);
         }
         else
         {
             if (useColorMatrix)
             {
-                fsUBO.flags[1] = 2;
+                fsUBO.flags[1] = 1;
                 fsUBO.colorMatrix = colorMatrix;
             }
             else

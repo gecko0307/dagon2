@@ -325,6 +325,8 @@ class Game: BaseGame
         bool lutEnabled = false;
         if ("lut.enabled" in rendererConfig.props)
             lutEnabled = cast(bool)(rendererConfig.props["lut.enabled"].toUInt);
+        if ("lut.linear" in rendererConfig.props)
+            renderer.tonemappingPass.tonemappingShader.lutLinear = cast(bool)(rendererConfig.props["lut.linear"].toUInt);
         if (lutEnabled && "lut.file" in rendererConfig.props)
         {
             string lutFilename = rendererConfig.props["lut.file"].toString;
