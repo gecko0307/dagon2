@@ -207,7 +207,7 @@ class DeferredRenderer: Renderer
             else
             {
                 ssaoPass.ssaoShader.temporalAccumulation = true;
-                ssaoDenoisePass.active = false;
+                ssaoDenoisePass.active = true;
                 gbuffer.halfResolutionOcclusion = true;
                 gbuffer.halfResolutionReflection = true;
             }
@@ -237,7 +237,7 @@ class DeferredRenderer: Renderer
             sharpeningPass.active = false;
             
             ssaoPass.ssaoShader.temporalAccumulation = true;
-            ssaoDenoisePass.active = false;
+            ssaoDenoisePass.active = true;
             
             // TODO: DoF options
             

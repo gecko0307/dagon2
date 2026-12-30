@@ -58,6 +58,7 @@ struct SSAOShaderFragmentUniformBuffer
     Matrix4x4f viewMatrix;
     Matrix4x4f invViewMatrix;
     Matrix4x4f invProjectionMatrix;
+    Matrix4x4f prevViewMatrix;
     Vector4f resolution;
     float[4] fparams;
     uint[4] iparams;
@@ -68,13 +69,15 @@ class SSAOShader: Shader
    protected:
     SSAOShaderVertexUniformBuffer vsUBO;
     SSAOShaderFragmentUniformBuffer fsUBO;
-    float time = 0.0f;
+    uint frame = 0;
     uint numSamples = 0;
     bool disableAccumulationForNextFrame = false;
     
    public:
-    float radius = 0.5f;
-    float power = 6.0f;
+    /// Occlusion radius in world units.
+    float radius = 1.0f;
+    /// Contrast. 1.0 is physically correct.
+    float power = 1.5f;
     uint numSamplesMax = 40;
     uint numSamplesMin = 20;
     bool temporalAccumulation = false;
@@ -99,6 +102,7 @@ class SSAOShader: Shader
         fsUBO.viewMatrix = Matrix4x4f.identity;
         fsUBO.invViewMatrix = Matrix4x4f.identity;
         fsUBO.invProjectionMatrix = Matrix4x4f.identity;
+        fsUBO.prevViewMatrix = Matrix4x4f.identity;
         fsUBO.resolution = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
         
         fsUBO.fparams[0] = 0.0f;
@@ -113,10 +117,6 @@ class SSAOShader: Shader
     
     void update(Time t)
     {
-        time += 4.0f * t.delta;
-        if (time > PI * 2.0f)
-            time = 0.0f;
-        
         if (temporalAccumulation)
         {
             if (numSamples > numSamplesMin)
@@ -134,13 +134,16 @@ class SSAOShader: Shader
         fsUBO.viewMatrix = view.viewMatrix;
         fsUBO.invViewMatrix = view.invViewMatrix;
         fsUBO.invProjectionMatrix = view.invProjectionMatrix;
+        fsUBO.prevViewMatrix = view.prevViewMatrix;
         fsUBO.resolution.x = view.width / 2;
-        fsUBO.resolution.x = view.height / 2;
-        fsUBO.fparams[0] = temporalAccumulation? time : 0.0f;
+        fsUBO.resolution.y = view.height / 2;
         fsUBO.fparams[1] = radius;
         fsUBO.fparams[2] = power;
         fsUBO.iparams[0] = numSamples;
         fsUBO.iparams[1] = temporalAccumulation && !disableAccumulationForNextFrame;
+        // Period of the temporal noise sequence
+        fsUBO.iparams[2] = frame;
+        frame = (frame + 1) % 24;
         disableAccumulationForNextFrame = false;
         
         pass.bindInputBuffer(PipelineStage.Fragment, 0, &state.depthBuffer);
@@ -155,7 +158,7 @@ class SSAOShader: Shader
     void resetAccumulation()
     {
         disableAccumulationForNextFrame = true;
-        time = 0.0f;
+        frame = 0;
         numSamples = numSamplesMax;
     }
 }
@@ -225,7 +228,7 @@ class SSAOPass: RenderPass
             enable_blend: false,
             enable_color_write_mask: false
         };
-        colorTargetDescription.format = SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
+        colorTargetDescription.format = SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT;
         colorTargetDescription.blend_state = blendState;
         
         pipelineCreateInfo.target_info.num_color_targets = 1;
@@ -276,6 +279,7 @@ class SSAOPass: RenderPass
         
         gbuffer.swapOcclusionBuffers();
         colorTargetInfo.texture = gbuffer.currentOcclusionBuffer;
+        gbuffer.occlusionOutput = gbuffer.currentOcclusionBuffer;
         
         debug SDL_PushGPUDebugGroup(renderer.commandBuffer, "SSAO");
         beginPass();
@@ -286,7 +290,7 @@ class SSAOPass: RenderPass
         //state.roughnessMetallicBuffer = InputBuffer(gbuffer.roughnessMetallicBuffer, gbuffer.colorSampler);
         //state.emissionBuffer = InputBuffer(gbuffer.emissionBuffer, gbuffer.colorSampler);
         state.velocityBuffer = InputBuffer(gbuffer.velocityBuffer, gbuffer.colorSamplerNearest);
-        state.occlusionBuffer = InputBuffer(gbuffer.previousOcclusionBuffer, gbuffer.colorSampler);
+        state.occlusionBuffer = InputBuffer(gbuffer.previousOcclusionBuffer, gbuffer.colorSamplerNearest);
         //state.radianceBuffer = InputBuffer(gbuffer.radianceBuffer, gbuffer.colorSampler);
         state.entity = null;
         ssaoShader.bindParameters(state);

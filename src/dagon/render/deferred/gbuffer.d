@@ -75,6 +75,9 @@ class GBuffer: Owner
     SDL_GPUTexture* occlusionBuffer2;
     SDL_GPUTexture* previousOcclusionBuffer;
     SDL_GPUTexture* currentOcclusionBuffer;
+    SDL_GPUTexture* filteredOcclusionBuffer;
+    /// Result of the last occlusion pass in the current frame.
+    SDL_GPUTexture* occlusionOutput;
     SDL_GPUTexture* reflectionBuffer1;
     SDL_GPUTexture* reflectionBuffer2;
     SDL_GPUTexture* previousReflectionBuffer;
@@ -242,6 +245,8 @@ class GBuffer: Owner
             SDL_ReleaseGPUTexture(gpu.device, occlusionBuffer1);
         if (occlusionBuffer2)
             SDL_ReleaseGPUTexture(gpu.device, occlusionBuffer2);
+        if (filteredOcclusionBuffer)
+            SDL_ReleaseGPUTexture(gpu.device, filteredOcclusionBuffer);
         if (reflectionBuffer1)
             SDL_ReleaseGPUTexture(gpu.device, reflectionBuffer1);
         if (reflectionBuffer2)
@@ -302,7 +307,7 @@ class GBuffer: Owner
         colorTargetsInfo[5].clear_color = SDL_FColor(0.0f, 0.0f, 0.0f, 0.0f);
         
         // Occlusion
-        textureCreateInfo.format = SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
+        textureCreateInfo.format = SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT;
         if (gpu.application.supersampling > 1)
         {
             textureCreateInfo.width = cast(uint)ceil(width / gpu.application.supersampling);
@@ -320,8 +325,10 @@ class GBuffer: Owner
         }
         occlusionBuffer1 = SDL_CreateGPUTexture(gpu.device, &textureCreateInfo);
         occlusionBuffer2 = SDL_CreateGPUTexture(gpu.device, &textureCreateInfo);
+        filteredOcclusionBuffer = SDL_CreateGPUTexture(gpu.device, &textureCreateInfo);
         currentOcclusionBuffer = occlusionBuffer1;
         previousOcclusionBuffer = occlusionBuffer2;
+        occlusionOutput = currentOcclusionBuffer;
         
         textureCreateInfo.format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
         

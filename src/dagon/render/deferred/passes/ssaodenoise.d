@@ -100,11 +100,10 @@ class SSAODenoiseShader: Shader
         auto view = pass.view;
         
         fsUBO.resolution.x = view.width / 2;
-        fsUBO.resolution.x = view.height / 2;
+        fsUBO.resolution.y = view.height / 2;
         fsUBO.fparams[0] = factor;
         
         pass.bindInputBuffer(PipelineStage.Fragment, 0, &state.occlusionBuffer);
-        pass.bindInputBuffer(PipelineStage.Fragment, 1, &state.depthBuffer);
         
         //pass.bindUniformBuffer(PipelineStage.Vertex, 0, &vsUBO);
         pass.bindUniformBuffer(PipelineStage.Fragment, 0, &fsUBO);
@@ -176,7 +175,7 @@ class SSAODenoisePass: RenderPass
             enable_blend: false,
             enable_color_write_mask: false
         };
-        colorTargetDescription.format = SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
+        colorTargetDescription.format = SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT;
         colorTargetDescription.blend_state = blendState;
         
         pipelineCreateInfo.target_info.num_color_targets = 1;
@@ -220,22 +219,22 @@ class SSAODenoisePass: RenderPass
     
     override void render(GraphicsState* state)
     {
-        if (state.scene is null)
+        // Nothing to filter if the SSAO pass didn't run
+        if (state.scene is null || !state.occlusionEnabled)
             return;
         
-        gbuffer.swapOcclusionBuffers();
-        colorTargetInfo.texture = gbuffer.currentOcclusionBuffer;
+        // Write to a separate buffer, so that the blur doesn't get into temporal history
+        colorTargetInfo.texture = gbuffer.filteredOcclusionBuffer;
         
         debug SDL_PushGPUDebugGroup(renderer.commandBuffer, "SSAO DENOISE");
         beginPass();
         
-        state.depthBuffer = InputBuffer(gbuffer.depthBuffer, gbuffer.depthSampler);
         //state.colorBuffer = InputBuffer(gbuffer.colorBuffer, gbuffer.colorSampler);
         //state.normalBuffer = InputBuffer(gbuffer.normalBuffer, gbuffer.colorSampler);
         //state.roughnessMetallicBuffer = InputBuffer(gbuffer.roughnessMetallicBuffer, gbuffer.colorSampler);
         //state.emissionBuffer = InputBuffer(gbuffer.emissionBuffer, gbuffer.colorSampler);
         //state.velocityBuffer = InputBuffer(gbuffer.velocityBuffer, gbuffer.colorSampler);
-        state.occlusionBuffer = InputBuffer(gbuffer.previousOcclusionBuffer, gbuffer.colorSampler);
+        state.occlusionBuffer = InputBuffer(gbuffer.currentOcclusionBuffer, gbuffer.colorSamplerNearest);
         //state.radianceBuffer = InputBuffer(gbuffer.radianceBuffer, gbuffer.colorSampler);
         state.entity = null;
         ssaoDenoiseShader.bindParameters(state);
@@ -243,6 +242,7 @@ class SSAODenoisePass: RenderPass
         renderer.renderScreenQuad(state);
         
         endPass();
+        gbuffer.occlusionOutput = gbuffer.filteredOcclusionBuffer;
         debug SDL_PopGPUDebugGroup(renderer.commandBuffer);
     }
 }

@@ -293,7 +293,7 @@ class AmbientPass: RenderPass
         state.roughnessMetallicBuffer = InputBuffer(gbuffer.roughnessMetallicBuffer, gbuffer.colorSamplerNearest);
         //state.emissionBuffer = InputBuffer(gbuffer.emissionBuffer, gbuffer.colorSampler);
         //state.velocityBuffer = InputBuffer(gbuffer.velocityBuffer, gbuffer.colorSampler);
-        state.occlusionBuffer = InputBuffer(gbuffer.currentOcclusionBuffer, gbuffer.colorSampler);
+        state.occlusionBuffer = InputBuffer(gbuffer.occlusionOutput, gbuffer.colorSampler);
         //state.radianceBuffer = InputBuffer(null, null);
         state.entity = null;
         ambientShader.bindParameters(state);
