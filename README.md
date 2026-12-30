@@ -43,7 +43,8 @@ If you like Dagon, support it on [Patreon](https://www.patreon.com/gecko0307) or
 * Spot lights with perspective shadow maps (PSM)
 * Normal mapping, parallax mapping
 * Deferred decals with normal mapping and PBR material properties
-* Physically-based stochastic screen-space reflections
+* Ground Truth Ambient Occlusion (GTAO)
+* Physically-based stochastic screen-space local reflections (SSSLR)
 * Hair rendering using Kajiya-Kay anisotropic BRDF
 * Cinematic post-processing: depth of field, lens distortion, motion blur, glow, vignetting, color correction, contrast adaptive sharpening
 * CUBE, Hald CLUT and GPUImage LUT support as interchange formats for real-time color correction
