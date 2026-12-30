@@ -173,7 +173,7 @@ const float samplingJitter = 0.8; // 0.9
  */
 vec4 sslr(vec3 P, vec3 R, float roughness)
 {
-    float roughnessFactor = 1.0 - clamp((roughness - 0.2) / (0.7 - 0.2), 0.0, 1.0);
+    float roughnessFactor = 1.0 - clamp((roughness - 0.2) / (0.5 - 0.2), 0.0, 1.0);
     if (roughnessFactor <= 0.0)
         return vec4(0.0);
 
