@@ -26,7 +26,8 @@ Dagon supports all popular image formats via SDL_Image, libktx and a number of b
 - **PNM** - a family of simple uncompressed image formats (PBM/PGM/PPM), mainly used for testing and data interchange
 - **XPM** - text-based image format originally designed for X Window System, occasionally used for icons
 - **PCX** - legacy format from early PC graphics software, now mostly obsolete
-- **LBM** (InterLeaved BitMap) - bitmap format originating from Amiga systems, very rarely found today.
+- **LBM** (InterLeaved BitMap) - bitmap format originating from Amiga systems, very rarely found today
+- **CUBE** - widespread standard for 3D LUTs (lookup tables) exchange.
 
 Not all features supported by each format are available to Dagon applications. Dagon's texture system is not an image editor backend, it was mainly designed as a lightweight and efficient intermediary for decoding and uploading images to VRAM, not manipulating them. For example, Dagon doesn't support:
 
@@ -122,7 +123,7 @@ Cubemaps are textures composed of 6 square faces, used for environment mapping a
 
 ## 3D Textures
 
-3D textures (volume textures) store voxel data with width × height × depth. Dagon supports loading 3D textures from DDS and KTX.
+3D textures (volume textures) store voxel data with width × height × depth. Dagon supports loading 3D textures from DDS, KTX and CUBE.
 
 ## Tools
 
