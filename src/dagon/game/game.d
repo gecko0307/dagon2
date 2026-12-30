@@ -48,16 +48,21 @@ import dlib.math.utils;
 
 import dagon.core.application;
 import dagon.core.sdl3;
+import dagon.core.logger;
 import dagon.core.time;
 import dagon.core.props;
 import dagon.core.config;
 import dagon.graphics.texture;
 import dagon.graphics.envmap;
 import dagon.graphics.brdflut;
+import dagon.graphics.lut;
 import dagon.game.basegame;
 import dagon.game.world;
 import dagon.render.deferred;
 import dagon.render.postprocessing;
+import dagon.resource.assetmanager;
+import dagon.resource.texture;
+import dagon.resource.image;
 
 /**
  * Core game class that uses Dagon's built-in deferred renderer.
@@ -70,6 +75,9 @@ import dagon.render.postprocessing;
  */
 class Game: BaseGame
 {
+    /// Global asset manager.
+    AssetManager assetManager;
+    
     protected string rendererConfigFilename = "render.conf";
     
     /// The configuration object for storing user-defined renderer settings.
@@ -97,6 +105,9 @@ class Game: BaseGame
         radianceTargetFormat: SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
     };
     
+    /// Color grading LUT, if specified in rendererConfig and successfully loaded.
+    TextureAsset colorLUT;
+    
     /**
      * Constructs a new game instance.
      *
@@ -110,6 +121,8 @@ class Game: BaseGame
     this(uint winWidth, uint winHeight, bool fullscreen, string title, string[] args)
     {
         super(winWidth, winHeight, fullscreen, title, args);
+        
+        assetManager = New!AssetManager(this, this);
         
         // Create render config
         rendererConfig = New!Configuration(this);
@@ -137,10 +150,18 @@ class Game: BaseGame
         rendererConfig.props.set(DPropType.Number, "FXAA", "1");
         rendererConfig.props.set(DPropType.Number, "SMAA", "2");
         
+        // Define constants for LUT formats
+        rendererConfig.props.set(DPropType.Number, "Undefined", "0");
+        rendererConfig.props.set(DPropType.Number, "GPUImage", "1");
+        rendererConfig.props.set(DPropType.Number, "Hald", "2");
+        rendererConfig.props.set(DPropType.Number, "Texture3D", "3");
+        
         foreach(fs; vfs.mounted)
         {
             rendererConfig.fromFile(fs, rendererConfigFilename);
         }
+        
+        // TODO: read GBuffer format from config
         
         // Create renderers
         cubemapRenderer = New!CubemapRenderer(gpu, eventManager, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
@@ -153,6 +174,11 @@ class Game: BaseGame
         renderer.state.brdfLUTEnabled = true;
         
         // Renderer configuration
+        applyRendererConfig();
+    }
+    
+    protected void applyRendererConfig()
+    {
         if ("profile" in rendererConfig.props)
         {
             uint profile = rendererConfig.props["profile"].toUInt;
@@ -284,6 +310,60 @@ class Game: BaseGame
             renderer.tonemappingPass.tonemappingShader.look.power = rendererConfig.props["tonemapping.look.power"].toVector3f;
         if ("tonemapping.look.saturation" in rendererConfig.props)
             renderer.tonemappingPass.tonemappingShader.look.saturation = rendererConfig.props["tonemapping.look.saturation"].toFloat;
+        
+        if ("cc.enabled" in rendererConfig.props)
+            renderer.tonemappingPass.tonemappingShader.useColorMatrix = cast(bool)(rendererConfig.props["cc.enabled"].toUInt);
+        if ("cc.brightness" in rendererConfig.props)
+            renderer.tonemappingPass.tonemappingShader.brightness = rendererConfig.props["cc.brightness"].toFloat;
+        if ("cc.contrast" in rendererConfig.props)
+            renderer.tonemappingPass.tonemappingShader.contrast = rendererConfig.props["cc.contrast"].toFloat;
+        if ("cc.saturation" in rendererConfig.props)
+            renderer.tonemappingPass.tonemappingShader.saturation = rendererConfig.props["cc.saturation"].toFloat;
+        if ("cc.colorMatrix" in rendererConfig.props)
+            renderer.tonemappingPass.tonemappingShader.colorMatrix = rendererConfig.props["cc.colorMatrix"].toMatrix4x4f;
+        
+        if ("lut.enabled" in rendererConfig.props)
+            renderer.tonemappingPass.tonemappingShader.lutEnabled = cast(bool)(rendererConfig.props["lut.enabled"].toUInt);
+        if ("lut.file" in rendererConfig.props)
+        {
+            string lutFilename = rendererConfig.props["lut.file"].toString;
+            if (lutFilename.length)
+            {
+                bool lutFormatValid = true;
+                LUTFormat lutFormat = LUTFormat.Hald;
+                if ("lut.format" in rendererConfig.props)
+                {
+                    auto fmt = rendererConfig.props["lut.format"].toUInt;
+                    if (fmt == 0 || fmt > LUTFormat.Texture3D)
+                    {
+                        logError("Invalid LUT format specified for \"", lutFilename, "\": ", fmt);
+                        lutFormatValid = false;
+                    }
+                    else
+                        lutFormat = cast(LUTFormat)fmt;
+                }
+                
+                if (lutFormatValid)
+                {
+                    ImageConversionOptions lutConversionOptions = {
+                        compressionFormat: TextureCompressionFormat.None,
+                        lutFormat: lutFormat
+                    };
+                    
+                    TextureCreationOptions lutCreationOptions = {
+                        generateMipmaps: false,
+                        repeatUV: false,
+                        anisotropicFiltering: false
+                    };
+                    
+                    colorLUT = assetManager.loadTexture(lutFilename, &lutConversionOptions, &lutCreationOptions);
+                    if (colorLUT.loaded)
+                        renderer.tonemappingPass.tonemappingShader.colorLookupTable = colorLUT.texture;
+                    else
+                        colorLUT = null;
+                }
+            }
+        }
         
         if ("vignette.enabled" in rendererConfig.props)
             renderer.tonemappingPass.tonemappingShader.vignette = cast(bool)(rendererConfig.props["vignette.enabled"].toUInt);

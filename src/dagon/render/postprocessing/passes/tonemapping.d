@@ -104,13 +104,14 @@ struct TonemappingShaderVertexUniformBuffer
 @Std140Guaranteed
 struct TonemappingShaderFragmentUniformBuffer
 {
-    uint[4] flags;
+    Matrix4x4f colorMatrix;
     Vector4f hdrClampingParams;
     Vector4f agxOffset;
     Vector4f agxSlope;
     Vector4f agxPowerSat;
     Vector4f vignetteParams;
     Vector4f fparams1;
+    uint[4] flags; // [0] - tonemapper function; [1] - color grading mode; [2] - linear output; [3] - vignette
 }
 
 class TonemappingShader: Shader
@@ -122,12 +123,21 @@ class TonemappingShader: Shader
    public:
     AgXLook look = AgXLookPreset.Punchy;
     bool linearOutput = false;
-    Texture colorLookupTable;
+    
     bool vignette = false;
     float vignetteStrength = 1.0f;
     Vector2f vignetteSize = Vector2f(0.5f, 0.3f);
     float vignetteRoundness = 1.0f;
     float vignetteFeathering = 0.4f;
+    
+    Matrix4x4f brightnessMatrix;
+    Matrix4x4f contrastMatrix;
+    Matrix4x4f saturationMatrix;
+    Matrix4x4f colorMatrix;
+    bool useColorMatrix = false;
+    
+    Texture colorLookupTable;
+    bool lutEnabled = false;
     
     this(GPU gpu, Owner owner)
     {
@@ -145,6 +155,13 @@ class TonemappingShader: Shader
         {
             exitWithError("Failed to create TonemappingShader");
         }
+        
+        brightnessMatrix = Matrix4x4f.identity;
+        contrastMatrix = Matrix4x4f.identity;
+        saturationMatrix = Matrix4x4f.identity;
+        colorMatrix = Matrix4x4f.identity;
+        
+        fsUBO.colorMatrix = colorMatrix;
         
         if (gpu.hdrSwapchain)
         {
@@ -180,14 +197,21 @@ class TonemappingShader: Shader
         
         pass.bindInputBuffer(PipelineStage.Fragment, 0, &state.radianceBuffer);
         
-        if (colorLookupTable)
+        if (lutEnabled && colorLookupTable !is null)
         {
             fsUBO.flags[1] = 1;
             pass.bindTexture(PipelineStage.Fragment, 1, colorLookupTable);
         }
         else
         {
-            fsUBO.flags[1] = 0;
+            if (useColorMatrix)
+            {
+                fsUBO.flags[1] = 2;
+                fsUBO.colorMatrix = colorMatrix;
+            }
+            else
+                fsUBO.flags[1] = 0;
+            
             pass.bindDefault3DTexture(PipelineStage.Fragment, 1);
         }
         
@@ -199,6 +223,43 @@ class TonemappingShader: Shader
         
         //pass.bindUniformBuffer(PipelineStage.Vertex, 0, &vsUBO);
         pass.bindUniformBuffer(PipelineStage.Fragment, 0, &fsUBO);
+    }
+    
+    void brightness(float b)
+    {
+        brightnessMatrix = matrixf(
+            1, 0, 0, b,
+            0, 1, 0, b,
+            0, 0, 1, b,
+            0, 0, 0, 1);
+        
+        colorMatrix = brightnessMatrix * contrastMatrix * saturationMatrix;
+    }
+
+    void contrast(float c)
+    {
+        float t = (1.0f - c) * 0.5f;
+        contrastMatrix = matrixf(
+            c, 0, 0, t,
+            0, c, 0, t,
+            0, 0, c, t,
+            0, 0, 0, 1);
+        
+        colorMatrix = brightnessMatrix * contrastMatrix * saturationMatrix;
+    }
+
+    void saturation(float s)
+    {
+        Vector3f lum = vec3(0.2126f, 0.7152f, 0.0722f);
+        
+        saturationMatrix = matrixf(
+            lum.x * (1.0f - s) + s, lum.y * (1.0f - s),     lum.z * (1.0f - s),     0.0f,
+            lum.x * (1.0f - s),     lum.y * (1.0f - s) + s, lum.z * (1.0f - s),     0.0f,
+            lum.x * (1.0f - s),     lum.y * (1.0f - s),     lum.z * (1.0f - s) + s, 0.0f,
+            0.0f, 0.0f, 0.0f, 1.0f
+        );
+        
+        colorMatrix = brightnessMatrix * contrastMatrix * saturationMatrix;
     }
 }
 

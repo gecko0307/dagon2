@@ -9,13 +9,14 @@ layout(set = 2, binding = 1) uniform sampler3D colorLookupTable;
 
 layout(std140, set = 3, binding = 0) uniform UniformBuffer
 {
-    uvec4 flags; // [0] - tonemapper function; [1] - color grading; [2] - gamma correction; [3] - vignette
+    mat4 colorMatrix;
     vec4 hdrClampingParams;
     vec4 agxOffset;
     vec4 agxSlope;
     vec4 agxPowerSat;
     vec4 vignetteParams; // vec2 size, roundness, feathering
     vec4 fparams1; // vignetteStrength, 0, 0, 0
+    uvec4 flags; // [0] - tonemapper function; [1] - color grading mode; [2] - linear output; [3] - vignette
 } ubo;
 
 layout(location = 0) in vec2 texCoords;
@@ -160,6 +161,24 @@ float vignette(vec2 uv, vec2 size, float roundness, float feathering)
     return 1.0 - smoothstep(0.0, feathering, dist);
 }
 
+vec3 ccLUT(vec3 color, bool linearOut)
+{
+    vec3 outputColor = texture(colorLookupTable, color).rgb;
+    if (linearOut)
+        return pow(outputColor, vec3(2.2));
+    else
+        return outputColor;
+}
+
+vec3 ccMatrix(vec3 color, mat4 colorMatrix, bool linearOut)
+{
+    vec3 outputColor = (colorMatrix * vec4(color, 1.0)).rgb;
+    if (linearOut)
+        return pow(outputColor, vec3(2.2));
+    else
+        return outputColor;
+}
+
 void main()
 {
     vec3 inputColor = texture(colorBuffer, texCoords).rgb;
@@ -182,20 +201,21 @@ void main()
     else if (ubo.flags[0] == TONEMAPPER_AGX_CUSTOM)
         outputColor = tonemapAgX(inputColor, AGX_LOOK_CUSTOM);
     
-    // 2.2 gamma transfer function (LUT color grading currently works only in gamma space)
-    outputColor = pow(outputColor, vec3(1.0 / 2.2));
+    bool linearize = ubo.flags[2] != 0;
     
     // Color grading
-    if (ubo.flags[1] != 0)
+    if (ubo.flags[1] == 1)
     {
-        outputColor = texture(colorLookupTable, outputColor).rgb;
+        // 2.2 gamma transfer function (LUT color grading currently works only in gamma space)
+        outputColor = pow(outputColor, vec3(1.0 / 2.2));
+        outputColor = ccLUT(outputColor, linearize);
     }
-    
-    if (ubo.flags[2] != 0)
+    else if (ubo.flags[1] == 2)
     {
-        // Convert back to linear
-        outputColor = pow(outputColor, vec3(2.2));
+        outputColor = ccMatrix(outputColor, ubo.colorMatrix, linearize);
     }
+    else if (!linearize)
+        outputColor = pow(outputColor, vec3(1.0 / 2.2));
     
     outColor = vec4(outputColor, 1.0);
 }
