@@ -14,7 +14,7 @@ Dagon 2.0.1 - TBD
   - Startup splash screen support under Windows
 - **Assets**
   - Asset loading is simplified, there are no separate `loadThreadSafePart` and `loadThreadUnsafePart` methods, just one `load`
-  - Own 3D model format - DAF (Dagon Asset Format), optimized for very fast loading
+  - Own 3D model format - DAF (Dagon Asset Format), optimized for very fast loading. Exporter for Blender 5 is provided
   - [Assimp](https://github.com/assimp/assimp) integration is now a core feature
   - glTF and other model formats support now rely on Assimp
   - Texture loader is fully based on [SDL3_Image](https://github.com/libsdl-org/SDL_image) and doesn't use `dlib.image.io`
