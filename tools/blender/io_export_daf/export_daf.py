@@ -1,5 +1,7 @@
+import re
 import sys
 import hashlib
+import tempfile
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple
 from mathutils import Matrix, Quaternion
@@ -220,54 +222,147 @@ def _get_image_from_socket(socket):
 
     return tex_node.image
 
-def _resolve_image_source(image):
-    """
-    Returns:
-    - filepath (is image source is external)
-    - None (if image is packed/generated)
-    """
-    if image is None:
-        return None
-
-    if image.source == 'FILE' and image.filepath:
-        path = bpy.path.abspath(image.filepath)
-        if Path(path).exists():
-            return path
-
+# Image formats Dagon can load that can be recognized by their first bytes
+def _detect_extension(data):
+    if data.startswith(b"\x89PNG"):
+        return ".png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"BM"):
+        return ".bmp"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return ".webp"
+    if data.startswith((b"II*\x00", b"MM\x00*")):
+        return ".tif"
+    if data.startswith(b"DDS "):
+        return ".dds"
+    if data.startswith((b"#?RADIANCE", b"#?RGBE")):
+        return ".hdr"
+    if data[4:12] in (b"ftypavif", b"ftypavis"):
+        return ".avif"
     return None
 
-def _image_key(image):
-    if image.packed_file:
-        return f"packed:{image.name}:{image.size[0]}x{image.size[1]}"
-    src = _resolve_image_source(image)
-    if src:
-        return f"file:{src}"
-    return f"generated:{image.name}"
+_IMAGE_EXTENSIONS = {
+    ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".hdr", ".webp", ".avif",
+    ".tif", ".tiff", ".dds", ".svg", ".exr", ".gif", ".psd",
+}
 
-def _add_texture(texture_map, asset, filename, semantic, key=None):
-    key = (key or f"file:{filename}", semantic)
+def _safe_filename(name):
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name)
 
-    if key in texture_map:
-        return texture_map[key]
+def _source_path(image):
+    """Absolute path of the image's file on disk, or None."""
+    if image.source != 'FILE' or not image.filepath:
+        return None
+    path = Path(bpy.path.abspath(image.filepath, library=image.library))
+    return path.resolve() if path.is_file() else None
 
-    index = len(asset.textures)
-    asset.add_texture(DAFTexture(filename=filename, semantic=semantic))
-    texture_map[key] = index
-    return index
+def _encode_png(image):
+    """
+    Encodes the image as it is in Blender's memory. Doesn't change
+    the image's path, format or unsaved state.
+    """
+    file_format = image.file_format
+    with tempfile.TemporaryDirectory() as temp_dir:
+        path = Path(temp_dir) / "image.png"
+        try:
+            image.file_format = 'PNG'
+            image.save(filepath=str(path), save_copy=True)
+        finally:
+            image.file_format = file_format
+        return path.read_bytes()
 
-def _get_texture_index(texture_map, asset, image, semantic, export_dir):
+def _image_data(image):
+    """Returns (file contents, extension) of the texture to export."""
+    # Unsaved edits (e.g. texture painting) exist only in memory
+    if not image.is_dirty:
+        data = None
+        suffix = Path(image.filepath).suffix.lower()
+
+        if image.packed_file:
+            data = image.packed_file.data
+        else:
+            source = _source_path(image)
+            if source:
+                data = source.read_bytes()
+
+        if data is not None:
+            extension = _detect_extension(data)
+            if extension == ".jpg" and suffix == ".jpeg":
+                extension = suffix
+            # These formats have no reliable signature
+            if extension is None and suffix in (".tga", ".svg"):
+                extension = suffix
+            if extension:
+                return data, extension
+
+    # Generated, edited, or in a format that Dagon can't load
+    return _encode_png(image), ".png"
+
+class _TextureWriter:
+    """Writes the textures of one export, giving each one its own file name."""
+
+    def __init__(self, export_dir):
+        self.export_dir = Path(export_dir).resolve()
+        self.export_dir.mkdir(parents=True, exist_ok=True)
+        self.taken = set()  # lowercase, as some file systems ignore case
+        self.saved = {}     # image -> file name
+
+        # Source images that live in the export folder must not be overwritten
+        self.sources = set()
+        for image in bpy.data.images:
+            path = _source_path(image)
+            if path and path.parent == self.export_dir:
+                self.sources.add(path.name.lower())
+
+    def write(self, stem, extension, data):
+        stem = _safe_filename(stem)
+        number = 1
+        while True:
+            filename = f"{stem}{extension}" if number == 1 else f"{stem}_{number}{extension}"
+            number += 1
+            if filename.lower() in self.taken:
+                continue
+            path = self.export_dir / filename
+            unchanged = path.is_file() and path.read_bytes() == data
+            if unchanged or filename.lower() not in self.sources:
+                break
+
+        if not unchanged:
+            path.write_bytes(data)
+        self.taken.add(filename.lower())
+        return filename
+
+    def save_image(self, image):
+        # Different image datablocks may use the same file
+        source = None if image.is_dirty or image.packed_file else _source_path(image)
+        key = source or image
+
+        if key not in self.saved:
+            stem = image.name
+            if Path(stem).suffix.lower() in _IMAGE_EXTENSIONS:
+                stem = Path(stem).stem
+            data, extension = _image_data(image)
+            self.saved[key] = self.write(stem, extension, data)
+
+        return self.saved[key]
+
+def _add_texture(texture_map, asset, filename, semantic):
+    key = (filename, semantic)
+
+    if key not in texture_map:
+        texture_map[key] = len(asset.textures)
+        asset.add_texture(DAFTexture(filename=filename, semantic=semantic))
+
+    return texture_map[key]
+
+def _get_texture_index(texture_map, asset, image, semantic, writer):
     if image is None:
         return -1
 
-    image_key = _image_key(image)
+    return _add_texture(texture_map, asset, writer.save_image(image), semantic)
 
-    if (image_key, semantic) in texture_map:
-        return texture_map[(image_key, semantic)]
-
-    filename = Path(_save_image(image, export_dir)).name
-    return _add_texture(texture_map, asset, filename, semantic, image_key)
-
-def _make_packed_texture_filename(material_name, roughness_image, metallic_image):
+def _make_packed_texture_name(material_name, roughness_image, metallic_image):
     roughness_name = (roughness_image.name if roughness_image else "constR")
     metallic_name = (metallic_image.name if metallic_image else "constM")
     source = f"{material_name}_{roughness_name}_{metallic_name}"
@@ -275,13 +370,17 @@ def _make_packed_texture_filename(material_name, roughness_image, metallic_image
         source.encode("utf-8")
     ).hexdigest()[:8]
     safe_name = material_name.replace(" ", "_")
-    return f"{safe_name}_rm_{digest}.png"
+    return f"{safe_name}_rm_{digest}"
 
 def _read_red_channel(image, width, height):
     """
     Returns the red channel of the image as a (height, width) float32 array,
     resampled (nearest) if the image has a different size.
     """
+    # Pick up changes made to the file since Blender has loaded it
+    if image.has_data and not image.is_dirty and not image.packed_file and _source_path(image):
+        image.reload()
+
     was_loaded = image.has_data
     source_width, source_height = image.size
     pixels = np.empty(source_width * source_height * image.channels, dtype=np.float32)
@@ -305,15 +404,9 @@ def _build_packed_roughness_metallic_texture(
     roughness_constant,
     metallic_image,
     metallic_constant,
-    export_dir
+    writer
 ):
-    """Writes the packed texture (if it doesn't exist yet) and returns its file name."""
-    filename = _make_packed_texture_filename(material.name, roughness_image, metallic_image)
-    filepath = Path(export_dir) / filename
-
-    # Check this first, reading source pixels is the expensive part
-    if filepath.exists():
-        return filename
+    """Writes the packed texture and returns its file name."""
 
     size_source = roughness_image or metallic_image
     width, height = size_source.size
@@ -324,46 +417,16 @@ def _build_packed_roughness_metallic_texture(
     packed[:, :, 2] = (metallic_constant if metallic_image is None
                        else _read_red_channel(metallic_image, width, height))
 
-    image = bpy.data.images.new(filename, width=width, height=height, alpha=True)
+    name = _make_packed_texture_name(material.name, roughness_image, metallic_image)
+    image = bpy.data.images.new(name, width=width, height=height, alpha=True)
     try:
         image.pixels.foreach_set(packed.ravel())
-        _save_image(image, export_dir)
+        data = _encode_png(image)
     finally:
         # Don't keep a temporary image in the user's .blend
         bpy.data.images.remove(image)
 
-    return filename
-
-def _save_image(image, export_dir):
-    export_dir = Path(export_dir)
-    export_dir.mkdir(parents=True, exist_ok=True)
-    name = Path(image.name).stem
-    ext = "png"
-    filename = f"{name}.{ext}"
-    filepath = export_dir / filename
-    if filepath.exists():
-        return filepath
-
-    # CASE 1: image already has real file path
-    if image.source == 'FILE' and image.filepath:
-        src_path = Path(bpy.path.abspath(image.filepath))
-        if src_path.exists():
-            filepath.write_bytes(src_path.read_bytes())
-            return filepath
-
-    # CASE 2: packed image
-    if image.packed_file:
-        image.filepath_raw = str(filepath)
-        image.file_format = ext.upper()
-        image.save()
-        return filepath
-
-    # CASE 3: generated / render / missing file
-    image.filepath_raw = str(filepath)
-    image.file_format = ext.upper()
-    image.save()
-
-    return filepath
+    return writer.write(name, ".png", data)
 
 def _get_normal_texture_from_principled(principled):
     normal_input = principled.inputs["Normal"]
@@ -385,7 +448,7 @@ def _get_normal_texture_from_principled(principled):
 
     return None
 
-def _build_material_from_blender_material(material: bpy.types.Material, asset, texture_map, export_dir) -> DAFMaterial:
+def _build_material_from_blender_material(material: bpy.types.Material, asset, texture_map, writer) -> DAFMaterial:
     base_color = (1.0, 1.0, 1.0, 1.0)
     base_color_texture = -1
     normal_texture = -1
@@ -407,13 +470,13 @@ def _build_material_from_blender_material(material: bpy.types.Material, asset, t
         base_color_input = principled.inputs["Base Color"]
         base_color_image = _get_image_from_socket(base_color_input)
         if base_color_image:
-            base_color_texture = _get_texture_index(texture_map, asset, base_color_image, DAFTextureSemantic.BaseColor, export_dir)
+            base_color_texture = _get_texture_index(texture_map, asset, base_color_image, DAFTextureSemantic.BaseColor, writer)
         else:
             base_color = linear_to_gamma22(tuple(base_color_input.default_value))
         
         normal_image = _get_normal_texture_from_principled(principled)
         if normal_image is not None:
-            normal_texture = _get_texture_index(texture_map, asset, normal_image, DAFTextureSemantic.Normal, export_dir)
+            normal_texture = _get_texture_index(texture_map, asset, normal_image, DAFTextureSemantic.Normal, writer)
         
         roughness_input = principled.inputs["Roughness"]
         if roughness_input.is_linked:
@@ -435,15 +498,15 @@ def _build_material_from_blender_material(material: bpy.types.Material, asset, t
             metallic = metallic_input.default_value
         
         if roughness_metallic_image is None and (roughness_image is not None or metallic_image is not None):
-            filename = _build_packed_roughness_metallic_texture(material, roughness_image, roughness, metallic_image, metallic, export_dir)
+            filename = _build_packed_roughness_metallic_texture(material, roughness_image, roughness, metallic_image, metallic, writer)
             roughness_metallic_texture = _add_texture(texture_map, asset, filename, DAFTextureSemantic.RoughnessMetallic)
         else:
-            roughness_metallic_texture = _get_texture_index(texture_map, asset, roughness_metallic_image, DAFTextureSemantic.RoughnessMetallic, export_dir)
+            roughness_metallic_texture = _get_texture_index(texture_map, asset, roughness_metallic_image, DAFTextureSemantic.RoughnessMetallic, writer)
         
         emission_input = principled.inputs["Emission Color"]
         emission_image = _get_image_from_socket(emission_input)
         if emission_image:
-            emission_texture = _get_texture_index(texture_map, asset, emission_image, DAFTextureSemantic.Emission, export_dir)
+            emission_texture = _get_texture_index(texture_map, asset, emission_image, DAFTextureSemantic.Emission, writer)
             emission_color = (1.0, 1.0, 1.0, 1.0)
         else:
             emission_color = linear_to_gamma22(tuple(emission_input.default_value))
@@ -497,7 +560,7 @@ class EXPORT_SCENE_OT_dagon_daf(Operator, ExportHelper):
         Does the export as a generator. It yields (progress, description) before
         each heavy step, so that Blender can redraw between the steps.
         """
-        export_dir = Path(self.filepath).parent
+        writer = _TextureWriter(Path(self.filepath).parent)
         objects = list(context.selected_objects if self.export_selected_only else context.scene.objects)
         material_map: dict[bpy.types.Material, int] = {}
         texture_map = {}
@@ -539,7 +602,7 @@ class EXPORT_SCENE_OT_dagon_daf(Operator, ExportHelper):
         for material in used_materials:
             yield done / total, f"Material: {material.name}"
             done += 1
-            asset.add_material(_build_material_from_blender_material(material, asset, texture_map, export_dir))
+            asset.add_material(_build_material_from_blender_material(material, asset, texture_map, writer))
 
         yield done / total, "Writing file"
         asset.write(self.filepath)
