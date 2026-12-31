@@ -177,6 +177,8 @@ class LightVolumeShader: Shader
                 fsUBO.lightParams.w = ShadowAtlas.paraboloidScale(tile.size);
                 fsUBO.shadowTile = Vector4f(tile.x, tile.y, tile.size, atlas.size);
             }
+            else
+                fsUBO.iparams[1] = 0;
             
             pass.bindDefaultTexture(PipelineStage.Fragment, 5);
         }
