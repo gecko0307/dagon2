@@ -4,6 +4,8 @@ import struct
 from dataclasses import dataclass, field
 from typing import Any, Iterable, List, Optional, Sequence, Tuple
 
+import numpy as np
+
 ALIGNMENT = 4
 DAF_MAGIC = b"DAF\0"
 DAF_FORMAT_VERSION = 100
@@ -290,14 +292,15 @@ class DAFAsset:
         name_offset, name_size = self._pack_daf_string(mesh.name, string_table)
         class_offset, num_classes = self._pack_string_array_buffer(mesh.classes, string_table, buffers)
 
-        vertex_data = struct.pack(f"<{len(mesh.vertices) * 3}f", *[coord for vertex in mesh.vertices for coord in vertex])
-        vertex_offset = buffers.add(vertex_data) if mesh.vertices else 0
+        # Accept both lists of tuples and NumPy arrays
+        def pack_floats(values) -> int:
+            if len(values) == 0:
+                return 0
+            return buffers.add(np.asarray(values, dtype="<f4").tobytes())
 
-        normal_data = struct.pack(f"<{len(mesh.normals) * 3}f", *[coord for normal in mesh.normals for coord in normal]) if mesh.normals else b""
-        normal_offset = buffers.add(normal_data) if mesh.normals else 0
-
-        texcoord_data = struct.pack(f"<{len(mesh.texcoords) * 2}f", *[coord for tex in mesh.texcoords for coord in tex]) if mesh.texcoords else b""
-        texcoord_offset = buffers.add(texcoord_data) if mesh.texcoords else 0
+        vertex_offset = pack_floats(mesh.vertices)
+        normal_offset = pack_floats(mesh.normals)
+        texcoord_offset = pack_floats(mesh.texcoords)
 
         if mesh.flags & DAF_MESH_FLAG_ANIMATED:
             if mesh.bone_indices is None or mesh.bone_weights is None:
@@ -316,23 +319,20 @@ class DAFAsset:
             bone_offset = 0
             bone_weights_offset = 0
 
-        face_groups: List[DAFFaceGroup] = []
-        group_dict: dict[int, List[Tuple[int, int, int]]] = {}
-        for triangle, material in zip(mesh.triangles, mesh.face_materials):
-            group_dict.setdefault(material, []).append(triangle)
+        # Build continuous index buffer, grouped by material.
+        # Stable sort keeps the triangle order inside each group.
+        materials = np.asarray(mesh.face_materials, dtype=np.int32)
+        order = np.argsort(materials, kind="stable")
+        indices = np.asarray(mesh.triangles, dtype="<u4").reshape(-1, 3)[order]
 
-        # Build continuous index buffer
-        all_indices: List[int] = []
-        for material in sorted(group_dict.keys()):  # Sort for consistent ordering
-            triangles_in_group = group_dict[material]
-            first_triangle = len(all_indices) // 3
-            for triangle in triangles_in_group:
-                all_indices.extend(triangle)
-            num_triangles = len(triangles_in_group)
-            face_groups.append(DAFFaceGroup(material, first_triangle, num_triangles))
+        group_materials, first_triangles, group_sizes = np.unique(
+            materials[order], return_index=True, return_counts=True)
+        face_groups = [
+            DAFFaceGroup(int(material), int(first), int(count))
+            for material, first, count in zip(group_materials, first_triangles, group_sizes)
+        ]
 
-        indices_data = struct.pack(f"<{len(all_indices)}I", *all_indices)
-        indices_offset = buffers.add(indices_data) if all_indices else 0
+        indices_offset = buffers.add(indices.tobytes()) if len(indices) else 0
         num_triangles = len(mesh.triangles)
 
         # Pack face groups

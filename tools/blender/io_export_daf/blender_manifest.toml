@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "dagon_daf_exporter"
-version = "1.0.0"
+version = "1.1.0"
 name = "Dagon 2.0 Asset Format (DAF) Exporter"
 tagline = "Exports the scene to Dagon 2.0 Asset Format (DAF)"
 maintainer = "Timur Gafarov <gecko0307@gmail.com>"

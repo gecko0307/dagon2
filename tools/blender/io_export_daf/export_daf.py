@@ -5,6 +5,7 @@ from typing import Iterable, List, Optional, Sequence, Tuple
 from mathutils import Matrix, Quaternion
 
 import bpy
+import numpy as np
 from bpy_extras.io_utils import ExportHelper
 from bpy.props import StringProperty, BoolProperty
 from bpy.types import Operator
@@ -69,6 +70,13 @@ def _get_object_classes(obj: bpy.types.Object) -> List[str]:
         return [str(raw)]
     return []
 
+def _read(collection, attr, dtype, width=1):
+    """Reads an attribute of a whole Blender collection in a single call."""
+    data = np.empty(len(collection) * width, dtype=dtype)
+    collection.foreach_get(attr, data)
+    return data.reshape(-1, width) if width > 1 else data
+
+
 def _build_mesh_from_object(
     obj: bpy.types.Object,
     mesh: bpy.types.Mesh,
@@ -77,100 +85,61 @@ def _build_mesh_from_object(
 
     mesh.calc_loop_triangles()
 
-    uv_layer = None
+    # One entry per triangle corner
+    corners = _read(mesh.loop_triangles, "loops", np.int32, 3).ravel()
+    vertex_of_corner = _read(mesh.loops, "vertex_index", np.int32)[corners]
+
+    # Columns: position (3), normal (3), UV (2)
+    data = np.zeros((len(corners), 8), dtype=np.float64)
+
+    co = _read(mesh.vertices, "co", np.float32, 3)[vertex_of_corner]
+    data[:, 0] = co[:, 0]
+    data[:, 1] = co[:, 2]
+    data[:, 2] = -co[:, 1]
+    del co
+
+    normal = _read(mesh.corner_normals, "vector", np.float32, 3)[corners]
+    data[:, 3] = normal[:, 0]
+    data[:, 4] = normal[:, 2]
+    data[:, 5] = -normal[:, 1]
+    del normal
+
     if mesh.uv_layers.active:
-        uv_layer = mesh.uv_layers.active.data
+        uv = _read(mesh.uv_layers.active.uv, "vector", np.float32, 2)[corners]
+        data[:, 6] = uv[:, 0]
+        data[:, 7] = 1.0 - uv[:, 1].astype(np.float64)
+        del uv
 
-    vertices: List[Tuple[float, float, float]] = []
-    normals: List[Tuple[float, float, float]] = []
-    texcoords: List[Tuple[float, float]] = []
+    # Weld identical corners. Quantize slightly to avoid floating point noise,
+    # adding 0.0 turns -0.0 into 0.0 so that both compare equal.
+    keys = np.ascontiguousarray(np.round(data, 6) + 0.0)
+    keys = keys.view(np.dtype((np.void, keys.itemsize * 8))).ravel()
+    _, first, inverse = np.unique(keys, return_index=True, return_inverse=True)
+    del keys
 
-    triangles: List[Tuple[int, int, int]] = []
-    face_materials: List[int] = []
+    # np.unique sorts the keys, restore the order of first appearance
+    order = np.argsort(first)
+    rank = np.empty_like(order)
+    rank[order] = np.arange(len(order))
+    triangles = rank[inverse.ravel()].reshape(-1, 3)
+    unique = data[first[order]]
 
-    # Maps canonical vertex key -> final vertex index
-    vertex_map = {}
-
-    def make_vertex_key(pos, normal, uv):
-        # Quantize slightly to avoid floating point hash noise
-        return (
-            round(pos[0], 6),
-            round(pos[1], 6),
-            round(pos[2], 6),
-
-            round(normal[0], 6),
-            round(normal[1], 6),
-            round(normal[2], 6),
-
-            round(uv[0], 6),
-            round(uv[1], 6),
-        )
-
-    for loop_tri in mesh.loop_triangles:
-        tri_indices = []
-        for loop_index in loop_tri.loops:
-            loop = mesh.loops[loop_index]
-            vertex = mesh.vertices[loop.vertex_index]
-
-            # Position
-            pos = _transform_position((
-                vertex.co.x,
-                vertex.co.y,
-                vertex.co.z
-            ))
-
-            # Normal (IMPORTANT: per-loop normal!)
-            normal = _transform_vector((
-                loop.normal.x,
-                loop.normal.y,
-                loop.normal.z
-            ))
-
-            # UV
-            if uv_layer is not None:
-                uv = uv_layer[loop_index].uv
-                texcoord = (uv.x, 1.0 - uv.y)
-            else:
-                texcoord = (0.0, 0.0)
-
-            key = make_vertex_key(pos, normal, texcoord)
-
-            if key in vertex_map:
-                vertex_index = vertex_map[key]
-            else:
-                vertex_index = len(vertices)
-                vertex_map[key] = vertex_index
-                vertices.append(pos)
-                normals.append(normal)
-                texcoords.append(texcoord)
-
-            tri_indices.append(vertex_index)
-
-        triangles.append((
-            tri_indices[0],
-            tri_indices[1],
-            tri_indices[2]
-        ))
-
-        local_material_index = mesh.polygons[loop_tri.polygon_index].material_index
-
-        if local_material_index < len(obj.material_slots):
-            blender_material = obj.material_slots[local_material_index].material
-            if blender_material is not None:
-                material_index = material_map[blender_material]
-            else:
-                material_index = -1
-        else:
-            material_index = -1
-
-        face_materials.append(material_index)
+    # Material slot index -> DAF material index, the last entry is "no material"
+    slot_materials = np.array(
+        [material_map.get(slot.material, -1) for slot in obj.material_slots] + [-1],
+        dtype=np.int32,
+    )
+    polygon_slot = _read(mesh.polygons, "material_index", np.int32)
+    polygon_slot = np.minimum(polygon_slot, len(obj.material_slots))
+    triangle_polygon = _read(mesh.loop_triangles, "polygon_index", np.int32)
+    face_materials = slot_materials[polygon_slot[triangle_polygon]]
 
     return DAFMesh(
         name=obj.name,
-        vertices=vertices,
-        normals=normals,
-        texcoords=texcoords,
-        triangles=triangles,
+        vertices=unique[:, 0:3].astype("<f4"),
+        normals=unique[:, 3:6].astype("<f4"),
+        texcoords=unique[:, 6:8].astype("<f4"),
+        triangles=triangles.astype("<u4"),
         classes=_get_object_classes(obj),
         flags=0,
         face_materials=face_materials,
@@ -275,26 +244,28 @@ def _image_key(image):
         return f"file:{src}"
     return f"generated:{image.name}"
 
-def _get_texture_index(texture_map, asset, image, semantic, export_dir):
-    if image is None:
-        return -1
-
-    key = (_image_key(image), semantic)
+def _add_texture(texture_map, asset, filename, semantic, key=None):
+    key = (key or f"file:{filename}", semantic)
 
     if key in texture_map:
         return texture_map[key]
 
-    export_path = _save_image(image, export_dir)
-
-    texture = DAFTexture(
-        filename=Path(export_path).name,
-        semantic=semantic,
-    )
-
     index = len(asset.textures)
-    asset.add_texture(texture)
+    asset.add_texture(DAFTexture(filename=filename, semantic=semantic))
     texture_map[key] = index
     return index
+
+def _get_texture_index(texture_map, asset, image, semantic, export_dir):
+    if image is None:
+        return -1
+
+    image_key = _image_key(image)
+
+    if (image_key, semantic) in texture_map:
+        return texture_map[(image_key, semantic)]
+
+    filename = Path(_save_image(image, export_dir)).name
+    return _add_texture(texture_map, asset, filename, semantic, image_key)
 
 def _make_packed_texture_filename(material_name, roughness_image, metallic_image):
     roughness_name = (roughness_image.name if roughness_image else "constR")
@@ -306,6 +277,28 @@ def _make_packed_texture_filename(material_name, roughness_image, metallic_image
     safe_name = material_name.replace(" ", "_")
     return f"{safe_name}_rm_{digest}.png"
 
+def _read_red_channel(image, width, height):
+    """
+    Returns the red channel of the image as a (height, width) float32 array,
+    resampled (nearest) if the image has a different size.
+    """
+    was_loaded = image.has_data
+    source_width, source_height = image.size
+    pixels = np.empty(source_width * source_height * image.channels, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    red = pixels[::image.channels].reshape(source_height, source_width).copy()
+
+    # Release the pixel cache if we were the ones who filled it
+    if not was_loaded and not image.is_dirty:
+        image.buffers_free()
+
+    if (source_width, source_height) != (width, height):
+        rows = np.arange(height) * source_height // height
+        columns = np.arange(width) * source_width // width
+        red = red[rows[:, None], columns]
+
+    return red
+
 def _build_packed_roughness_metallic_texture(
     material,
     roughness_image,
@@ -314,68 +307,32 @@ def _build_packed_roughness_metallic_texture(
     metallic_constant,
     export_dir
 ):
-    # Determine final texture size
-    if roughness_image is not None:
-        width = roughness_image.size[0]
-        height = roughness_image.size[1]
-    elif metallic_image is not None:
-        width = metallic_image.size[0]
-        height = metallic_image.size[1]
-    else:
-        width = 1
-        height = 1
-
-    # Read source pixels or synthesize constant textures
-    if roughness_image is not None:
-        roughness_pixels = list(roughness_image.pixels)
-    else:
-        roughness_pixels = []
-        for _ in range(width * height):
-            roughness_pixels.extend([
-                roughness_constant,
-                roughness_constant,
-                roughness_constant,
-                1.0
-            ])
-
-    if metallic_image is not None:
-        metallic_pixels = list(metallic_image.pixels)
-    else:
-        metallic_pixels = []
-        for _ in range(width * height):
-            metallic_pixels.extend([
-                metallic_constant,
-                metallic_constant,
-                metallic_constant,
-                1.0
-            ])
-
-    packed = []
-
-    for i in range(0, len(roughness_pixels), 4):
-        roughness = roughness_pixels[i]
-        metallic = metallic_pixels[i]
-        packed.extend([1.0, roughness, metallic, 1.0])
-
+    """Writes the packed texture (if it doesn't exist yet) and returns its file name."""
     filename = _make_packed_texture_filename(material.name, roughness_image, metallic_image)
-    
-    existing_image = bpy.data.images.get(filename)
-    if existing_image:
-        return existing_image
-
     filepath = Path(export_dir) / filename
 
+    # Check this first, reading source pixels is the expensive part
     if filepath.exists():
-        return bpy.data.images.load(str(filepath))
+        return filename
 
-    image = bpy.data.images.new(
-        filename,
-        width=width,
-        height=height,
-        alpha=True
-    )
-    image.pixels = packed
-    return image
+    size_source = roughness_image or metallic_image
+    width, height = size_source.size
+
+    packed = np.ones((height, width, 4), dtype=np.float32)
+    packed[:, :, 1] = (roughness_constant if roughness_image is None
+                       else _read_red_channel(roughness_image, width, height))
+    packed[:, :, 2] = (metallic_constant if metallic_image is None
+                       else _read_red_channel(metallic_image, width, height))
+
+    image = bpy.data.images.new(filename, width=width, height=height, alpha=True)
+    try:
+        image.pixels.foreach_set(packed.ravel())
+        _save_image(image, export_dir)
+    finally:
+        # Don't keep a temporary image in the user's .blend
+        bpy.data.images.remove(image)
+
+    return filename
 
 def _save_image(image, export_dir):
     export_dir = Path(export_dir)
@@ -478,8 +435,10 @@ def _build_material_from_blender_material(material: bpy.types.Material, asset, t
             metallic = metallic_input.default_value
         
         if roughness_metallic_image is None and (roughness_image is not None or metallic_image is not None):
-            roughness_metallic_image = _build_packed_roughness_metallic_texture(material, roughness_image, roughness, metallic_image, metallic, export_dir)
-        roughness_metallic_texture = _get_texture_index(texture_map, asset, roughness_metallic_image, DAFTextureSemantic.RoughnessMetallic, export_dir)
+            filename = _build_packed_roughness_metallic_texture(material, roughness_image, roughness, metallic_image, metallic, export_dir)
+            roughness_metallic_texture = _add_texture(texture_map, asset, filename, DAFTextureSemantic.RoughnessMetallic)
+        else:
+            roughness_metallic_texture = _get_texture_index(texture_map, asset, roughness_metallic_image, DAFTextureSemantic.RoughnessMetallic, export_dir)
         
         emission_input = principled.inputs["Emission Color"]
         emission_image = _get_image_from_socket(emission_input)
@@ -515,7 +474,7 @@ def _build_material_from_blender_material(material: bpy.types.Material, asset, t
 class EXPORT_SCENE_OT_dagon_daf(Operator, ExportHelper):
     bl_idname = "export_scene.dagon_daf"
     bl_label = "Export DAF"
-    bl_options = {'REGISTER', 'UNDO'}
+    bl_options = {'REGISTER'}
 
     filename_ext: StringProperty(
         default=".daf",
@@ -533,16 +492,15 @@ class EXPORT_SCENE_OT_dagon_daf(Operator, ExportHelper):
         default=False,
     )
 
-    def execute(self, context):
+    def _export_steps(self, context):
+        """
+        Does the export as a generator. It yields (progress, description) before
+        each heavy step, so that Blender can redraw between the steps.
+        """
         export_dir = Path(self.filepath).parent
-        objects = context.selected_objects if self.export_selected_only else context.scene.objects
-        #mesh_objects = [obj for obj in objects if obj.type == 'MESH']
+        objects = list(context.selected_objects if self.export_selected_only else context.scene.objects)
         material_map: dict[bpy.types.Material, int] = {}
         texture_map = {}
-
-        if not objects:
-            self.report({'WARNING'}, "No objects found to export.")
-            return {'CANCELLED'}
 
         used_materials = []
         for obj in objects:
@@ -551,43 +509,107 @@ class EXPORT_SCENE_OT_dagon_daf(Operator, ExportHelper):
                 if material is None:
                     continue
                 if material not in material_map:
-                    material_index = len(used_materials)
-                    material_map[material] = material_index
+                    material_map[material] = len(used_materials)
                     used_materials.append(material)
 
-        try:
-            asset = DAFAsset()
-            depsgraph = context.evaluated_depsgraph_get()
+        asset = DAFAsset()
 
-            mesh_index_map = {}
-            num_meshes = 0
-            for obj in objects:
-                if obj.type == 'MESH':
-                    obj_eval = obj.evaluated_get(depsgraph)
-                    mesh = obj_eval.to_mesh()
-                    if mesh is None:
-                        continue
-                    asset.add_mesh(_build_mesh_from_object(obj, mesh, material_map))
-                    obj_eval.to_mesh_clear()
-                    mesh_index_map[obj] = num_meshes
-                    num_meshes += 1
+        mesh_objects = [obj for obj in objects if obj.type == 'MESH']
+        total = len(mesh_objects) + len(used_materials) + 1
+        done = 0
 
-            index_map = {obj: i for i, obj in enumerate(objects)}
-            for obj in objects:
-                asset.add_entity(_build_entity_from_object(index_map, mesh_index_map, obj))
+        mesh_index_map = {}
+        for obj in mesh_objects:
+            yield done / total, f"Mesh: {obj.name}"
+            done += 1
+            obj_eval = obj.evaluated_get(context.evaluated_depsgraph_get())
+            mesh = obj_eval.to_mesh()
+            if mesh is None:
+                continue
+            try:
+                mesh_index_map[obj] = len(asset.meshes)
+                asset.add_mesh(_build_mesh_from_object(obj, mesh, material_map))
+            finally:
+                obj_eval.to_mesh_clear()
 
-            for material in used_materials:
-                asset.add_material(_build_material_from_blender_material(material, asset, texture_map, export_dir))
+        index_map = {obj: i for i, obj in enumerate(objects)}
+        for obj in objects:
+            asset.add_entity(_build_entity_from_object(index_map, mesh_index_map, obj))
 
-            asset.write(self.filepath)
+        for material in used_materials:
+            yield done / total, f"Material: {material.name}"
+            done += 1
+            asset.add_material(_build_material_from_blender_material(material, asset, texture_map, export_dir))
+
+        yield done / total, "Writing file"
+        asset.write(self.filepath)
+
+    def execute(self, context):
+        objects = context.selected_objects if self.export_selected_only else context.scene.objects
+        if not objects:
+            self.report({'WARNING'}, "No objects found to export.")
+            return {'CANCELLED'}
+
+        self._steps = self._export_steps(context)
+        self._timer = None
+
+        # Without a window (command line export) just run all steps at once
+        if bpy.app.background or context.window is None:
+            try:
+                for _ in self._steps:
+                    pass
+            except Exception as exc:
+                return self._fail(exc)
             self.report({'INFO'}, f"Export complete: {self.filepath}")
             return {'FINISHED'}
 
-        except Exception as exc:
-            self.report({'ERROR'}, f"DAF export failed: {exc}")
-            import traceback
-            traceback.print_exc()
+        wm = context.window_manager
+        wm.progress_begin(0, 100)
+        self._timer = wm.event_timer_add(0.05, window=context.window)
+        wm.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event):
+        if event.type == 'ESC':
+            self._steps.close()
+            self._finish(context)
+            self.report({'WARNING'}, "DAF export cancelled.")
             return {'CANCELLED'}
+
+        # Swallow other events, so the scene can't be edited mid-export
+        if event.type != 'TIMER':
+            return {'RUNNING_MODAL'}
+
+        try:
+            progress, description = next(self._steps)
+        except StopIteration:
+            self._finish(context)
+            self.report({'INFO'}, f"Export complete: {self.filepath}")
+            return {'FINISHED'}
+        except Exception as exc:
+            self._finish(context)
+            return self._fail(exc)
+
+        context.window_manager.progress_update(int(progress * 100))
+        context.workspace.status_text_set(f"Exporting DAF ({progress:.0%}) {description}. Esc to cancel")
+        return {'RUNNING_MODAL'}
+
+    def cancel(self, context):
+        # Called by Blender if it has to abort the operator (e.g. on quit)
+        self._steps.close()
+        self._finish(context)
+
+    def _finish(self, context):
+        wm = context.window_manager
+        wm.event_timer_remove(self._timer)
+        wm.progress_end()
+        context.workspace.status_text_set(None)
+
+    def _fail(self, exc):
+        import traceback
+        traceback.print_exception(exc)
+        self.report({'ERROR'}, f"DAF export failed: {exc}")
+        return {'CANCELLED'}
 
 
 def menu_func_export(self, context):
