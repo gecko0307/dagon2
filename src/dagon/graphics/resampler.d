@@ -215,13 +215,8 @@ class Resampler: Owner
     
     SDL_GPUComputePipeline* createPipeline(ShaderModule shaderModule)
     {
-        ubyte[] spirvBytes = shaderModule.spirvAsBytes;
-        
         SDL_GPUComputePipelineCreateInfo pipelineCreateInfo = {
-            code_size: spirvBytes.length,
-            code: spirvBytes.ptr,
             entrypoint: "main",
-            format: SDL_GPU_SHADERFORMAT_SPIRV,
             num_samplers: cast(uint)shaderModule.samplers.length,
             num_readonly_storage_textures: shaderModule.countStorageTextures(true),
             num_readonly_storage_buffers: shaderModule.countStorageBuffers(true),
@@ -233,6 +228,20 @@ class Resampler: Owner
             threadcount_z: shaderModule.localSizeZ,
             props: 0
         };
+        
+        if (gpu.backend == GPUBackend.Vulkan)
+        {
+            ubyte[] spirvBytes = shaderModule.spirvAsBytes;
+            pipelineCreateInfo.code_size = spirvBytes.length;
+            pipelineCreateInfo.code = spirvBytes.ptr;
+            pipelineCreateInfo.format = SDL_GPU_SHADERFORMAT_SPIRV;
+        }
+        else if (gpu.backend == GPUBackend.D3D12)
+        {
+            pipelineCreateInfo.code_size = shaderModule.dxbc.length;
+            pipelineCreateInfo.code = shaderModule.dxbc.ptr;
+            pipelineCreateInfo.format = SDL_GPU_SHADERFORMAT_DXBC;
+        }
         
         return SDL_CreateGPUComputePipeline(gpu.device, &pipelineCreateInfo);
     }

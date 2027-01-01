@@ -102,6 +102,9 @@ class Texture: Owner
     
     bool create(TextureBuffer* buffer, TextureCreationOptions* options)
     {
+        if (buffer.format.isCompressed)
+            options.generateMipmaps = false;
+        
         this.buffer = *buffer;
         this.options = *options;
         
@@ -162,7 +165,7 @@ class Texture: Owner
         texCreateInfo.type = buffer.format.type;
         texCreateInfo.format = buffer.format.format;
         texCreateInfo.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-        if (options.colorTarget)
+        if ((options.colorTarget || options.generateMipmaps) && !buffer.format.isCompressed)
             texCreateInfo.usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
         if (options.writeable)
             texCreateInfo.usage |= SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
@@ -244,7 +247,7 @@ class Texture: Owner
             
             SDL_EndGPUCopyPass(texCopyPass);
             
-            if (options.generateMipmaps && !buffer.format.isCompressed)
+            if (options.generateMipmaps && !buffer.format.isCompressed && mipLevels > 1)
                 SDL_GenerateMipmapsForGPUTexture(texCopyCommandBuffer, texture);
             
             SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(texCopyCommandBuffer);
@@ -299,7 +302,7 @@ class Texture: Owner
             
             SDL_EndGPUCopyPass(texCopyPass);
             
-            if (options.generateMipmaps && !buffer.format.isCompressed)
+            if (options.generateMipmaps && !buffer.format.isCompressed && mipLevels > 1)
                 SDL_GenerateMipmapsForGPUTexture(texCopyCommandBuffer, texture);
             
             SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(texCopyCommandBuffer);
@@ -357,7 +360,7 @@ class Texture: Owner
             
             SDL_EndGPUCopyPass(texCopyPass);
             
-            if (options.generateMipmaps && !buffer.format.isCompressed)
+            if (options.generateMipmaps && !buffer.format.isCompressed && mipLevels > 1)
                 SDL_GenerateMipmapsForGPUTexture(texCopyCommandBuffer, texture);
             
             SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(texCopyCommandBuffer);

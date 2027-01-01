@@ -332,6 +332,8 @@ class ShaderModule: Owner
             
             if (pipelineStage != PipelineStage.Compute)
                 valid = createSDLShader();
+            else if (gpu.backend == GPUBackend.D3D12)
+                valid = compileDXBC();
         }
         
         return valid;
@@ -348,8 +350,11 @@ class ShaderModule: Owner
         if (valid)
         {
             valid = analyze();
+            
             if (pipelineStage != PipelineStage.Compute)
                 valid = createSDLShader();
+            else if (gpu.backend == GPUBackend.D3D12)
+                valid = compileDXBC();
         }
         
         return valid;
@@ -490,6 +495,27 @@ class ShaderModule: Owner
         return true;
     }
     
+    bool compileDXBC()
+    {
+        string hlsl = toHLSL();
+        scope(exit) Delete(hlsl);
+        if (hlsl.length == 0)
+            return false;
+        if (!gpu.application.d3dAvailable)
+            return false;
+
+        const(char)* ep = entryPoint.toStringz;
+        const(char)* shaderModel;
+        final switch (pipelineStage)
+        {
+            case PipelineStage.Vertex:   shaderModel = "vs_5_1"; break;
+            case PipelineStage.Fragment: shaderModel = "ps_5_1"; break;
+            case PipelineStage.Compute:  shaderModel = "cs_5_1"; break;
+        }
+        dxbc = gpu.application.d3dcompiler.compile(hlsl, ep, shaderModel);
+        return dxbc.length > 0;
+    }
+    
     protected bool createSDLShader()
     {
         if (!valid)
@@ -507,6 +533,7 @@ class ShaderModule: Owner
         }
         else if (gpu.backend == GPUBackend.D3D12)
         {
+            /*
             string hlsl = toHLSL();
             scope(exit) Delete(hlsl);
             if (hlsl.length == 0)
@@ -520,13 +547,18 @@ class ShaderModule: Owner
                 shaderModel = "vs_5_1";
             else if (pipelineStage == PipelineStage.Fragment)
                 shaderModel = "ps_5_1";
+            else if (pipelineStage == PipelineStage.Compute)
+                shaderModel = "cs_5_1";
             dxbc = gpu.application.d3dcompiler.compile(hlsl, ep, shaderModel);
             if (dxbc.length == 0)
+                return false;
+            */
+            if (!compileDXBC())
                 return false;
             
             info.code = dxbc.ptr;
             info.code_size = dxbc.length;
-            info.entrypoint = ep;
+            info.entrypoint = entryPoint.toStringz;
             info.format = SDL_GPU_SHADERFORMAT_DXBC;
         }
         
