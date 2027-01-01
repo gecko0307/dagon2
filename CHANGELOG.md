@@ -24,7 +24,7 @@ Dagon 2.0.1 - TBD
   - Abstract resource cache (`dagon.resource.cache`) that can be used for any file types
 - **Rendering**
   - Reimplemented `dagon.render`. Deferred renderer, post-processing renderer and presentation renderer are now combined into one
-  - Renderer now leverages SDL GPU, targeting Vulkan
+  - Renderer now leverages SDL GPU, targeting Vulkan and, experimentally, Direct3D 12
   - Improvements and optimizations at almost every stage of the renderer. Many new features such as irradiance mapping, multiple scattering, specular occlusion, and adjustable IOR. Normals are now stored in world space to achieve frame coherence and mitigate R10G10B10A2 rounding errors. All stochastic techniques now use permuted congruential generator as a hash function
   - Renderer quality profiles support: `LowQuality`, `HighQuality`, `UltraQuality`
   - Physically-based stochastic screen-space reflections (SSSR)

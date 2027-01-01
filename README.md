@@ -25,6 +25,7 @@ If you like Dagon, support it on [Patreon](https://www.patreon.com/gecko0307) or
 
 > Note: Dagon 2 is in active development. Not all features and extensions of Dagon 1.0 are ported yet.
 
+* Vulkan and Direct3D 12 backends
 * Scene graph
 * Virtual file system
 * Native [OBJ](https://en.wikipedia.org/wiki/Wavefront_.obj_file) format support. [glTF 2.0](https://www.khronos.org/gltf/), [FBX](https://en.wikipedia.org/wiki/FBX) and many other model formats support via [Assimp](https://github.com/assimp/assimp) library
@@ -122,7 +123,6 @@ On Windows, some dependencies require Visual C++ v14 Redistributable. You can do
 ## Known Limitations
 
 - The engine doesn't support macOS yet.
-- Although SDL GPU is a multi-backend API, Dagon 2 currently targets only Vulkan backend.
 - `dagon:openvr` extension from Dagon 1.x won't be ported because interop between SDL GPU and OpenVR is not possible; SDL deliberately abstracts and hides the underlying native graphics API handles. OpenXR support is planned for the long term, but will not happen until SDL 3.6.0.
 
 ## Documentation
