@@ -2,7 +2,7 @@
 
 layout(set = 2, binding = 0) uniform sampler2D radianceBuffer;
 layout(set = 2, binding = 1) uniform sampler2D reflectionBuffer;
-layout(set = 2, binding = 2) uniform sampler2D diffuseBuffer;
+layout(set = 2, binding = 2) uniform sampler2D ambientIrradianceBuffer;
 
 layout(std140, set = 3, binding = 0) uniform UniformBuffer
 {
@@ -43,11 +43,15 @@ vec4 blurReflection()
 
 void main()
 {
+    /*
+     * To apply screen-space reflection in a physically-based way,
+     * we blend it with the data from an irradiance (diffuse) buffer.
+     */
     vec3 oldRadiance = texture(radianceBuffer, texCoords).rgb;
-    vec3 diffuse = texture(diffuseBuffer, texCoords).rgb * 0.98;
+    vec3 irradiance = texture(ambientIrradianceBuffer, texCoords).rgb * 0.98;
     vec4 reflection = blurEnabled?
         blurReflection() :
         texture(reflectionBuffer, texCoords);
-    vec3 newRadiance = mix(oldRadiance, diffuse + reflection.rgb * reflection.a, reflection.a);
+    vec3 newRadiance = mix(oldRadiance, irradiance + reflection.rgb * reflection.a, reflection.a);
     outRadiance = vec4(newRadiance, 1.0);
 }

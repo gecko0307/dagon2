@@ -29,14 +29,17 @@ module dagon.render.postprocessing;
 public
 {
     import dagon.render.postprocessing.context;
+    import dagon.render.postprocessing.passes.dof;
+    import dagon.render.postprocessing.passes.filmgrain;
+    import dagon.render.postprocessing.passes.fxaa;
+    import dagon.render.postprocessing.passes.glow;
     import dagon.render.postprocessing.passes.lensdistortion;
     import dagon.render.postprocessing.passes.motionblur;
-    import dagon.render.postprocessing.passes.tonemapping;
-    import dagon.render.postprocessing.passes.fxaa;
-    import dagon.render.postprocessing.passes.smaa;
-    import dagon.render.postprocessing.passes.sharpening;
-    import dagon.render.postprocessing.passes.sslr;
     import dagon.render.postprocessing.passes.npr;
-    import dagon.render.postprocessing.passes.glow;
     import dagon.render.postprocessing.passes.present;
+    import dagon.render.postprocessing.passes.reflection;
+    import dagon.render.postprocessing.passes.sharpening;
+    import dagon.render.postprocessing.passes.smaa;
+    import dagon.render.postprocessing.passes.sslr;
+    import dagon.render.postprocessing.passes.tonemapping;
 }

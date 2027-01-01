@@ -65,6 +65,7 @@ import dagon.render.postprocessing.passes.tonemapping;
 import dagon.render.postprocessing.passes.fxaa;
 import dagon.render.postprocessing.passes.smaa;
 import dagon.render.postprocessing.passes.sharpening;
+import dagon.render.postprocessing.passes.filmgrain;
 import dagon.render.postprocessing.passes.present;
 
 enum DeferredRendererProfile
@@ -104,6 +105,7 @@ class DeferredRenderer: Renderer
     LensDistortionPass lensDistortionPass;
     MotionBlurPass motionBlurPass;
     SharpeningPass sharpeningPass;
+    FilmGrainPass filmGrainPass;
     PresentPass presentPass;
     
     DeferredRendererProfile profile;
@@ -156,6 +158,7 @@ class DeferredRenderer: Renderer
         lensDistortionPass = New!LensDistortionPass(this, ppContext);
         motionBlurPass = New!MotionBlurPass(this, ppContext);
         sharpeningPass = New!SharpeningPass(this, ppContext);
+        filmGrainPass = New!FilmGrainPass(this, ppContext);
         presentPass = New!PresentPass(this, ppContext);
         
         applyProfile(DeferredRendererProfile.HighQuality);
@@ -186,6 +189,7 @@ class DeferredRenderer: Renderer
             fxaaPass.active = false;
             smaaPass.active = true;
             sharpeningPass.active = true;
+            filmGrainPass.active = true;
             
             // TODO: DoF options
             
@@ -235,6 +239,7 @@ class DeferredRenderer: Renderer
             fxaaPass.active = true;
             smaaPass.active = false;
             sharpeningPass.active = false;
+            filmGrainPass.active = false;
             
             ssaoPass.ssaoShader.temporalAccumulation = true;
             ssaoDenoisePass.active = true;

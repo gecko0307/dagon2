@@ -447,6 +447,11 @@ class Game: BaseGame
             renderer.sharpeningPass.active = cast(bool)(rendererConfig.props["sharpening.enabled"].toUInt);
         if ("sharpening.strength" in rendererConfig.props)
             renderer.sharpeningPass.sharpeningShader.strength = rendererConfig.props["sharpening.strength"].toFloat;
+        
+        if ("filmGrain.enabled" in rendererConfig.props)
+            renderer.filmGrainPass.active = cast(bool)(rendererConfig.props["filmGrain.enabled"].toUInt);
+        if ("filmGrain.colored" in rendererConfig.props)
+            renderer.filmGrainPass.filmGrainShader.colored = cast(bool)(rendererConfig.props["filmGrain.colored"].toUInt);
     }
     
     /**
