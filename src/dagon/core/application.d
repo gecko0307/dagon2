@@ -806,6 +806,11 @@ class Application: EventListener, Updateable
         config.props.set(DPropType.Number, "Error", "4");
         config.props.set(DPropType.Number, "FatalError", "5");
         
+        // Define config constants for GPU backends
+        config.props.set(DPropType.Number, "Auto", "0");
+        config.props.set(DPropType.Number, "Vulkan", "1");
+        config.props.set(DPropType.Number, "D3D12", "2");
+        
         // Define config constants for vsync
         config.props.set(DPropType.Number, "Off", "0");
         config.props.set(DPropType.Number, "On", "1");
@@ -1470,6 +1475,13 @@ class Application: EventListener, Updateable
         
         // Init GPU
         GPUBackend gpuBackend = GPUBackend.Vulkan;
+        if ("gpu.backend" in config.props)
+        {
+            uint backendNum = config.props["gpu.backend"].toUInt;
+            if (backendNum > GPUBackend.D3D12)
+                exitWithError("Invalid GPU backend " ~ backendNum.to!string);
+            gpuBackend = cast(GPUBackend)backendNum;
+        }
         gpu = New!GPU(this, gpuBackend);
         if (gpu.device)
         {

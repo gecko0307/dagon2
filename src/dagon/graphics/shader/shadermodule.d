@@ -194,6 +194,9 @@ class ShaderModule: Owner
     uint[] spirv;
     
     ///
+    ubyte[] dxbc;
+    
+    ///
     PipelineStage pipelineStage;
     
     ///
@@ -251,6 +254,7 @@ class ShaderModule: Owner
         if (storageTextures.length) Delete(storageTextures);
         if (uniformBuffers.length) Delete(uniformBuffers);
         if (spirvInternal.length) Delete(spirvInternal);
+        if (dxbc.length) Delete(dxbc);
     }
     
     /**
@@ -504,6 +508,7 @@ class ShaderModule: Owner
         else if (gpu.backend == GPUBackend.D3D12)
         {
             string hlsl = toHLSL();
+            scope(exit) Delete(hlsl);
             if (hlsl.length == 0)
                 return false;
             if (!gpu.application.d3dAvailable)
@@ -514,8 +519,8 @@ class ShaderModule: Owner
             if (pipelineStage == PipelineStage.Vertex)
                 shaderModel = "vs_5_1";
             else if (pipelineStage == PipelineStage.Fragment)
-                shaderModel = "fs_5_1";
-            ubyte[] dxbc = gpu.application.d3dcompiler.compile(hlsl, ep, shaderModel);
+                shaderModel = "ps_5_1";
+            dxbc = gpu.application.d3dcompiler.compile(hlsl, ep, shaderModel);
             if (dxbc.length == 0)
                 return false;
             

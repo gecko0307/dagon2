@@ -128,7 +128,7 @@ struct D3DCompiler
         if (errors)
         {
             auto text = cast(const(char)*)errors.GetBufferPointer();
-            logError(text[0..errors.GetBufferSize()]);
+            logWarning(text[0..errors.GetBufferSize()]);
         }
 
         if (hr < 0 || code is null)

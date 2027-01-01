@@ -218,7 +218,7 @@ vec4 sslr(vec3 P, vec3 R, float roughness)
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
             break;
 
-        float depth = texture(depthBuffer, uv).x;
+        float depth = textureLod(depthBuffer, uv, 0.0).x;
         vec3 ndc = vec3(uv, depth);
         
         //vec3 hitPos = unproject(ubo.invProjectionMatrix, ndc);
@@ -258,7 +258,7 @@ vec4 sslr(vec3 P, vec3 R, float roughness)
                     continue;
                 }
 
-                float midDepth = texture(depthBuffer, midUV).x;
+                float midDepth = textureLod(depthBuffer, midUV, 0.0).x;
                 
                 //vec3 midHitPos = unproject(ubo.invProjectionMatrix, vec3(midUV, midDepth));
                 
@@ -291,7 +291,7 @@ vec4 sslr(vec3 P, vec3 R, float roughness)
             float screenFade = borderFactor.x * borderFactor.y;
             float alpha = clamp(screenFade, 0.0, 1.0) * roughnessFactor;
 
-            return vec4(texture(radianceBuffer, finalUV).rgb, alpha);
+            return vec4(textureLod(radianceBuffer, finalUV, 0.0).rgb, alpha);
         }
         
         prevT = t;

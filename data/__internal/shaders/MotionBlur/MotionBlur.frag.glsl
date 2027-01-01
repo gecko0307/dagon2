@@ -75,9 +75,9 @@ void main()
     for (uint i = 1; i < nSamples; i++)
     {
         vec2 uvSample = texCoords + blurVec * (float(i) * invSamplesMinusOne - rnd);
-        vec4 velocitySample = texture(velocityBuffer, uvSample);
+        vec4 velocitySample = textureLod(velocityBuffer, uvSample, 0.0);
         float mask = velocitySample.z;
-        res += texture(colorBuffer, uvSample).rgb * mask;
+        res += textureLod(colorBuffer, uvSample, 0.0).rgb * mask;
         usedSamples += mask;
     }
 

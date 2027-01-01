@@ -140,9 +140,9 @@ float blurDepth(vec2 coords)
 vec3 color(vec2 coords, float blur) // processing the sample
 {
     vec3 col = vec3(0.0);
-    col.r = texture(colorBuffer, coords + vec2(0.0, 1.0) * texel * fringe * blur).r;
-    col.g = texture(colorBuffer, coords + vec2(-0.866, -0.5) * texel * fringe * blur).g;
-    col.b = texture(colorBuffer, coords + vec2(0.866, -0.5) * texel * fringe * blur).b;
+    col.r = textureLod(colorBuffer, coords + vec2(0.0, 1.0) * texel * fringe * blur, 0.0).r;
+    col.g = textureLod(colorBuffer, coords + vec2(-0.866, -0.5) * texel * fringe * blur, 0.0).g;
+    col.b = textureLod(colorBuffer, coords + vec2(0.866, -0.5) * texel * fringe * blur, 0.0).b;
     return col;
 }
 
