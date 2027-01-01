@@ -222,6 +222,9 @@ class Texture: Owner
                         levelSize = levelWidth * levelHeight * buffer.format.pixelSize;
                     }
                     
+                    uint uploadWidth = (buffer.format.blockSize > 0) ? ((levelWidth + 3) & ~3) : levelWidth;
+                    uint uploadHeight = (buffer.format.blockSize > 0) ? ((levelHeight + 3) & ~3) : levelHeight;
+
                     SDL_GPUTextureTransferInfo source = {
                         transfer_buffer: texTransferBuffer,
                         offset: offset,
@@ -233,8 +236,8 @@ class Texture: Owner
                         x: 0,
                         y: 0,
                         z: 0,
-                        w: levelWidth,
-                        h: levelHeight,
+                        w: uploadWidth,
+                        h: uploadHeight,
                         d: 1
                     };
                     SDL_UploadToGPUTexture(texCopyPass, &source, &destination, false);
@@ -278,6 +281,9 @@ class Texture: Owner
                     levelSize = levelWidth * levelHeight * buffer.format.pixelSize;
                 }
                 
+                uint uploadWidth = (buffer.format.blockSize > 0) ? ((levelWidth + 3) & ~3) : levelWidth;
+                uint uploadHeight = (buffer.format.blockSize > 0) ? ((levelHeight + 3) & ~3) : levelHeight;
+
                 SDL_GPUTextureTransferInfo source = {
                     transfer_buffer: texTransferBuffer,
                     offset: offset,
@@ -289,8 +295,8 @@ class Texture: Owner
                     x: 0,
                     y: 0,
                     z: 0,
-                    w: levelWidth,
-                    h: levelHeight,
+                    w: uploadWidth,
+                    h: uploadHeight,
                     d: buffer.size.depth,
                 };
                 SDL_UploadToGPUTexture(texCopyPass, &source, &destination, false);

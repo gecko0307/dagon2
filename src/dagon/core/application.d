@@ -1482,6 +1482,12 @@ class Application: EventListener, Updateable
                 exitWithError("Invalid GPU backend " ~ backendNum.to!string);
             gpuBackend = cast(GPUBackend)backendNum;
         }
+        if ("gpu.debugOutput" in config.props)
+            gpuDebug = cast(bool)config.props["gpu.debugOutput"].toUInt;
+        else
+        {
+            debug gpuDebug = true;
+        }
         gpu = New!GPU(this, gpuBackend);
         if (gpu.device)
         {
@@ -1547,12 +1553,6 @@ class Application: EventListener, Updateable
         timers = New!(TimerData[])(maxTimersCount);
         
         // GPU settings
-        if ("gpu.debugOutput" in config.props)
-            gpuDebug = cast(bool)config.props["gpu.debugOutput"].toUInt;
-        else
-        {
-            debug gpuDebug = true;
-        }
         
         if ("gpu.anisotropicFiltering" in config.props)
             useAnisotropicFiltering = cast(bool)config.props["gpu.anisotropicFiltering"].toUInt;
