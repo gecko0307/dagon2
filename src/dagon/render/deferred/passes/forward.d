@@ -267,7 +267,7 @@ class ForwardPass: RenderPass
         
         pipelineCreateInfo.target_info.num_color_targets = 1;
         pipelineCreateInfo.target_info.color_target_descriptions = &colorTargetDescription;
-        pipelineCreateInfo.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT;
+        pipelineCreateInfo.target_info.depth_stencil_format = gbuffer.config.depthStencilTargetFormat;
         pipelineCreateInfo.target_info.has_depth_stencil_target = true;
         
         pipelineCreateInfo.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;

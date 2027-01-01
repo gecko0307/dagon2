@@ -111,6 +111,7 @@ class DeferredRenderer: Renderer
     DeferredRendererProfile profile;
     
     protected GBufferConfig gbufferConfigDefault = {
+        depthStencilTargetFormat: SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT, // actual format is gpu.depthTextureFormat
         colorTargetFormat: SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
         normalTargetFormat: SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM, // SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
         roughnessMetallicTargetFormat: SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
@@ -124,6 +125,8 @@ class DeferredRenderer: Renderer
         super(gpu, eventManager);
         
         logInfo("Initializing DeferredRenderer...");
+        
+        gbufferConfigDefault.depthStencilTargetFormat = gpu.depthTextureFormat;
         
         if (gbufferConfig is null)
             gbufferConfig = &gbufferConfigDefault;

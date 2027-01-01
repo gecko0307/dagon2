@@ -76,6 +76,8 @@ void main()
     //vec3 wN = normalize((ubo.invViewMatrix * vec4(N, 0.0)).xyz);
     //vec3 wR = reflect(wE, wN);
     
+    // TODO: environment mapping
+    
     vec4 baseColor = ubo.baseColor;
     
     float shadedMask = float(ubo.flags[FLAGS_ENTITY] & ENTFLAG_SHADED);

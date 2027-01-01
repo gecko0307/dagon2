@@ -38,6 +38,7 @@ import dagon.core.gpu;
 
 struct GBufferConfig
 {
+    SDL_GPUTextureFormat depthStencilTargetFormat;
     SDL_GPUTextureFormat colorTargetFormat;
     SDL_GPUTextureFormat normalTargetFormat;
     SDL_GPUTextureFormat roughnessMetallicTargetFormat;
@@ -269,7 +270,7 @@ class GBuffer: Owner
         };
         
         // Depth/stencil
-        textureCreateInfo.format = SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT;
+        textureCreateInfo.format = config.depthStencilTargetFormat; //SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT;
         textureCreateInfo.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
         depthBuffer = SDL_CreateGPUTexture(gpu.device, &textureCreateInfo);
         depthStencilTargetInfo.texture = depthBuffer;

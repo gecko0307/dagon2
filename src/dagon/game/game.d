@@ -97,6 +97,7 @@ class Game: BaseGame
     
     ///
     protected GBufferConfig gbufferConfig = {
+        depthStencilTargetFormat: SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT, // actual format is gpu.depthTextureFormat
         colorTargetFormat: SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
         normalTargetFormat: SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM, // SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
         roughnessMetallicTargetFormat: SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
@@ -163,6 +164,8 @@ class Game: BaseGame
         }
         
         // TODO: read GBuffer format from config
+        
+        gbufferConfig.depthStencilTargetFormat = gpu.depthTextureFormat;
         
         // Create renderers
         cubemapRenderer = New!CubemapRenderer(gpu, eventManager, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);

@@ -99,6 +99,9 @@ class GPU: Owner
     /// The texture format used by the swapchain.
     SDL_GPUTextureFormat swapchainTextureFormat;
     
+    /// Preferred depth buffer format.
+    SDL_GPUTextureFormat depthTextureFormat;
+    
     /// Whether the GPU device supports HDR extended linear swapchain composition.
     bool hdrExtendedLinearSwapchainSupported = false;
     
@@ -238,6 +241,16 @@ class GPU: Owner
             }
             
             swapchainTextureFormat = SDL_GetGPUSwapchainTextureFormat(device, application.window);
+            
+            // Choose depth format
+            
+            SDL_GPUTextureUsageFlags usage = 
+                SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+            depthTextureFormat = SDL_GPUTextureSupportsFormat(device,
+                    SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT,
+                    SDL_GPU_TEXTURETYPE_2D, usage)
+                ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT
+                : SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT;
             
             // Default/fallback textures
             

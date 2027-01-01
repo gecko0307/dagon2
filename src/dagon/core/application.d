@@ -1468,6 +1468,7 @@ class Application: EventListener, Updateable
         logInfo("Swap chain format: ", gpu.swapchainTextureFormat);
         logInfo("Swap chain composition: ", gpu.swapchainComposition);
         logInfo("Swap chain present mode: ", gpu.presentMode);
+        logInfo("Depth buffer format: ", gpu.depthTextureFormat);
         
         if (gpu.hdrSwapchain)
         {

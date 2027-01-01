@@ -118,3 +118,61 @@ The above corresponds to the following definition in the shader:
 ```glsl
 layout(set = 2, binding = 0) uniform sampler2D baseColorTexture;
 ```
+
+## OpenGL vs Vulkan
+
+GLSL code is largely portable between OpenGL and Vulkan. However, there are several nuances that often cause difficulties when porting shaders.
+
+### Depth re-normalization
+
+OpenGL uses the NDC with Z in [-1, 1] range, and Vulkan, DirectX, Metal use the NDC with Z in [0, 1] range. This is the most common source of bugs. Dagon historically uses OpenGL-style projection matrices, so the re-normalization step is required.
+
+```
+z_ndc_new = z_ndc * 0.5 + 0.5
+```
+
+However, in the vertex shader, only values ​​in clip-space are available, prior to the perspective divide (`z_ndc = z / w`), therefore:
+
+```
+z_new / w = (z / w) * 0.5 + 0.5
+```
+
+To obtain `z_new` we multiply both sides by `w`:
+
+```
+z_new = (z + w) * 0.5
+```
+
+In GLSL:
+
+```glsl
+gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+```
+
+When reconstructing position from depth (using the inverse of the same OpenGL projection matrix), revert back from [0, 1] to [-1, 1]:
+
+```glsl
+vec3 unproject(mat4 invProjMatrix, vec3 ndc)
+{
+    vec4 clipPos = vec4(ndc * 2.0 - 1.0, 1.0);
+    vec4 res = invProjMatrix * clipPos;
+    return res.xyz / res.w;
+}
+```
+
+### Y-flip
+
+In SDL GPU, the NDC Y-axis points up (as in OpenGL), but texture coordinates start at the top left, with V pointing down (unlike OpenGL). Code that converts between the two therefore has to flip Y:
+
+```glsl
+vec2 uv = (posClip.xy / posClip.w) * 0.5 + 0.5;
+uv.y = 1.0 - uv.y;
+```
+
+The reverse conversion, used in position reconstruction, flips it back:
+
+```glsl
+vec2 ndc = vec2(uv.x, 1.0 - uv.y) * 2.0 - 1.0;
+```
+
+Code that only samples screen-sized buffers with screen-aligned UVs needs no flip, because those UVs already have a top-left origin.
