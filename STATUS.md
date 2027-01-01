@@ -17,7 +17,7 @@ The first milestone for Dagon 2.0 is implementing a direct SDL GPU port of the d
 - [ ] Light probes pass
 - [x] Self-illumination pass
 - [x] Sun light pass
-- [ ] Light volumes pass
+- [x] Light volumes pass
 - [ ] Forward pass
 - [x] Hair pass
 - [x] Fog pass
@@ -31,7 +31,7 @@ The first milestone for Dagon 2.0 is implementing a direct SDL GPU port of the d
 - [x] FXAA pass
 - [x] SMAA pass
 - [x] Sharpening pass
-- [ ] Film grain pass
+- [x] Film grain pass
 
 ## Milestone 2: Extensions
 
