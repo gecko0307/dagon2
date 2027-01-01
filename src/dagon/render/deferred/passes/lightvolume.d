@@ -71,6 +71,7 @@ struct LightVolumeShaderFragmentUniformBuffer
     Matrix4x4f shadowMatrix;
     Vector4f resolution;
     Vector4f lightPosition;
+    Vector4f lightPosition2;
     Vector4f lightPositionWorld;
     Vector4f lightDirection;
     Color4f lightColor;
@@ -118,6 +119,7 @@ class LightVolumeShader: Shader
         fsUBO.shadowMatrix = Matrix4x4f.identity;
         fsUBO.resolution = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
         fsUBO.lightPosition = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
+        fsUBO.lightPosition2 = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
         fsUBO.lightPositionWorld = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
         fsUBO.lightDirection = Vector4f(0.0f, 0.0f, 0.0f, 0.0f);
         fsUBO.lightColor = Color4f(1.0f, 1.0f, 1.0f, 1.0f);
@@ -146,6 +148,8 @@ class LightVolumeShader: Shader
         fsUBO.resolution.y = pass.view.height;
         fsUBO.lightPositionWorld = Vector4f(light.positionWorld, 1.0f);
         fsUBO.lightPosition = fsUBO.lightPositionWorld * pass.view.viewMatrix;
+        if (light.type == LightType.AreaTube)
+            fsUBO.lightPosition2 = (fsUBO.lightPositionWorld + Vector4f(light.directionWorld * light.length, 0.0f)) * pass.view.viewMatrix;
         fsUBO.lightDirection = Vector4f(light.directionWorld, 0.0f) * pass.view.viewMatrix;
         fsUBO.lightColor = light.color;
         fsUBO.lightParams = Vector4f(light.volumeRadius, light.radius, light.energy, 0.0f);

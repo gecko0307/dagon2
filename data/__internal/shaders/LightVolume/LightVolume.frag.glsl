@@ -76,6 +76,7 @@ layout(std140, set = 3, binding = 0) uniform UniformBuffer
     mat4 shadowMatrix;
     vec4 resolution;
     vec4 lightPosition;
+    vec4 lightPosition2;
     vec4 lightPositionWorld;
     vec4 lightDirection;
     vec4 lightColor;
@@ -142,6 +143,72 @@ vec3 lightRadianceAreaSphere(
     
     vec3 diffuse = INVPI * baseColor * mix(kD * NL * occlusion, vec3(ss), subsurface) * (1.0 - metallic);
 
+    vec3 numerator = NDF * G * F;
+    float denominator = 4.0 * max(dot(N, E), 0.0) * NL;
+    vec3 specular = numerator / max(denominator, 0.00001);
+    
+    vec3 lightColorLinear = toLinear(ubo.lightColor.rgb);
+    
+    vec3 incomingLight = lightColorLinear * attenuation;
+    vec3 radiance = (diffuse * lightDiffuse + specular * lightSpecular * NL) * incomingLight;
+
+    return radiance;
+}
+
+vec3 lightRadianceAreaTube(
+    in vec3 pos, 
+    in vec3 N, 
+    in vec3 E, 
+    in vec3 baseColor,
+    in float f0_scalar,
+    in float roughness, 
+    in float metallic, 
+    in float subsurface, 
+    in float occlusion)
+{
+    vec3 R = reflect(E, N);
+    vec3 f0 = mix(vec3(f0_scalar), baseColor, metallic);
+
+    vec3 L0 = ubo.lightPosition.xyz - pos;
+    vec3 L1 = ubo.lightPosition2.xyz - pos;
+    vec3 Ld = L1 - L0;
+    float t = dot(R, L0) * dot(R, Ld) - dot(L0, Ld);
+    float RLd = dot(R, Ld);
+    t /= dot(Ld, Ld) - RLd * RLd;
+    vec3 L = L0 + clamp(t, 0.0, 1.0) * Ld;
+
+    vec3 centerToRay = dot(L, R) * R - L;
+    vec3 closestPoint = L + centerToRay * clamp(ubo.lightParams.y / length(centerToRay), 0.0, 1.0);
+    L = normalize(closestPoint);
+
+    vec3 positionToLightSource = (ubo.lightPosition.xyz + ubo.lightPosition2.xyz) * 0.5 - pos;
+    float distanceToLight = length(positionToLightSource);
+    float attenuation = pow(clamp(1.0 - (distanceToLight / max(ubo.lightParams.x, 0.001)), 0.0, 1.0), 4.0) * ubo.lightParams.z;
+
+    vec3 Lpt = normalize(positionToLightSource);
+
+    float NL = max(dot(N, Lpt), 0.0);
+    float NE = max(dot(N, E), 0.0);
+    vec3 H = normalize(E + L);
+    float LH = max(dot(L, H), 0.0);
+
+    float NDF = distributionGGX(N, H, roughness);
+    float G = geometrySmith(N, E, L, roughness);
+    vec3 F = fresnel(max(dot(H, E), 0.0), f0);
+    
+    vec3 kD = vec3(1.0) - F;
+    
+    // Based on Hanrahan-Krueger BRDF approximation of isotropic BSSRDF
+    // 1.25 scale is used to (roughly) preserve albedo
+    // fss90 used to "flatten" retroreflection based on roughness
+    float FL = schlickFresnel(NL);
+    float FV = schlickFresnel(NE);
+    float fss90 = LH * LH * max(roughness, 0.00001);
+    float fss = mix(1.0, fss90, FL) * mix(1.0, fss90, FV);
+    float ss = 1.25 * (fss * (1.0 / max(NL + NE, 0.1) - 0.5) + 0.5);
+    
+    vec3 diffuse = INVPI * baseColor * mix(kD * NL * occlusion, vec3(ss), subsurface) * (1.0 - metallic);
+    
     vec3 numerator = NDF * G * F;
     float denominator = 4.0 * max(dot(N, E), 0.0) * NL;
     vec3 specular = numerator / max(denominator, 0.00001);
@@ -290,7 +357,8 @@ void main()
     vec3 radiance;
     if (ubo.iparams.x == LIGHT_TYPE_AREA_SPHERE)
         radiance = lightRadianceAreaSphere(eyePos, N, E, baseColor, f0_scalar, roughness, metallic, sss, 1.0);
-    // TODO: LIGHT_TYPE_AREA_TUBE
+    else if (ubo.iparams.x == LIGHT_TYPE_AREA_TUBE)
+        radiance = lightRadianceAreaTube(eyePos, N, E, baseColor, f0_scalar, roughness, metallic, sss, 1.0);
     else if (ubo.iparams.x == LIGHT_TYPE_SPOT)
         radiance = lightRadianceSpot(eyePos, N, E, baseColor, f0_scalar, roughness, metallic, sss, 1.0);
     else
