@@ -30,8 +30,7 @@ float distributionGGX(vec3 N, vec3 H, float roughness)
     float NdotH2 = NdotH * NdotH;
     float num = a2;
     float denom = max(NdotH2 * (a2 - 1.0) + 1.0, 0.00001);
-    const float Pi = 3.14159265359;
-    denom = Pi * denom * denom;
+    denom = PI * denom * denom;
     return num / denom;
 }
 
@@ -66,6 +65,8 @@ layout(set = 2, binding = 2) uniform sampler2D roughnessMetallicBuffer;
 layout(set = 2, binding = 3) uniform sampler2D depthBuffer;
 layout(set = 2, binding = 4) uniform sampler2DArrayShadow dpsmShadowTextureArray;
 layout(set = 2, binding = 5) uniform sampler2DShadow psmShadowTexture;
+layout(set = 2, binding = 6) uniform sampler2D ltc_1;
+layout(set = 2, binding = 7) uniform sampler2D ltc_2;
 
 layout(std140, set = 3, binding = 0) uniform UniformBuffer
 {
@@ -95,6 +96,38 @@ layout(location = 0) out vec4 outColor;
 
 const float lightDiffuse = 1.0;
 const float lightSpecular = 1.0;
+
+// Linearly-transformed cosines
+
+float Fpo(float d, float l)
+{
+    return l/(d*(d*d + l*l)) + atan(l/d)/(d*d);
+}
+
+float Fwt(float d, float l)
+{
+    return l*l/(d*(d*d + l*l));
+}
+
+float ltcLine(vec3 p1, vec3 p2, mat3 Minv, float radius)
+{
+    if (length(cross(p1, p2)) < 1e-5) return 0.0;
+    
+    vec3 q1 = Minv * p1, q2 = Minv * p2;
+    if (q1.z <= 0.0 && q2.z <= 0.0) return 0.0;
+    vec3 wt = normalize(q2 - q1);
+
+    if (q1.z < 0.0) q1 = (q1*q2.z - q2*q1.z) / (q2.z - q1.z);
+    if (q2.z < 0.0) q2 = (q2*q1.z - q1*q2.z) / (q1.z - q2.z);
+
+    float l1 = dot(q1, wt), l2 = dot(q2, wt);
+    vec3 po = q1 - l1*wt;
+    float d = length(po);
+    float I = (Fpo(d,l2) - Fpo(d,l1)) * po.z + (Fwt(d,l2) - Fwt(d,l1)) * wt.z;
+
+    float w = 1.0 / length(inverse(transpose(Minv)) * normalize(cross(p1, p2)));
+    return radius * w * I / PI;
+}
 
 vec3 lightRadianceAreaSphere(
     in vec3 pos, 
@@ -141,7 +174,7 @@ vec3 lightRadianceAreaSphere(
     float fss = mix(1.0, fss90, FL) * mix(1.0, fss90, FV);
     float ss = 1.25 * (fss * (1.0 / max(NL + NE, 0.1) - 0.5) + 0.5);
     
-    vec3 diffuse = INVPI * baseColor * mix(kD * NL * occlusion, vec3(ss), subsurface) * (1.0 - metallic);
+    vec3 diffuse = baseColor * mix(kD * NL * occlusion, vec3(ss), subsurface) * (1.0 - metallic);
 
     vec3 numerator = NDF * G * F;
     float denominator = 4.0 * max(dot(N, E), 0.0) * NL;
@@ -156,69 +189,60 @@ vec3 lightRadianceAreaSphere(
 }
 
 vec3 lightRadianceAreaTube(
-    in vec3 pos, 
-    in vec3 N, 
-    in vec3 E, 
-    in vec3 baseColor,
-    in float f0_scalar,
-    in float roughness, 
-    in float metallic, 
-    in float subsurface, 
-    in float occlusion)
+    in vec3 pos, in vec3 N, in vec3 E, in vec3 baseColor,
+    in float f0_scalar, in float roughness, in float metallic,
+    in float subsurface, in float occlusion)
 {
-    vec3 R = reflect(E, N);
     vec3 f0 = mix(vec3(f0_scalar), baseColor, metallic);
-
     vec3 L0 = ubo.lightPosition.xyz - pos;
     vec3 L1 = ubo.lightPosition2.xyz - pos;
     vec3 Ld = L1 - L0;
-    float t = dot(R, L0) * dot(R, Ld) - dot(L0, Ld);
-    float RLd = dot(R, Ld);
-    t /= dot(Ld, Ld) - RLd * RLd;
-    vec3 L = L0 + clamp(t, 0.0, 1.0) * Ld;
 
-    vec3 centerToRay = dot(L, R) * R - L;
-    vec3 closestPoint = L + centerToRay * clamp(ubo.lightParams.y / length(centerToRay), 0.0, 1.0);
-    L = normalize(closestPoint);
+    // Range window, measured from the nearest point on the tube
+    float s = clamp(-dot(L0, Ld) / max(dot(Ld, Ld), 1e-5), 0.0, 1.0);
+    float x = length(L0 + s * Ld) / max(ubo.lightParams.x, 0.001);
+    float window = clamp(1.0 - x*x*x*x, 0.0, 1.0);
+    float attenuation = window * window * ubo.lightParams.z;
 
-    vec3 positionToLightSource = (ubo.lightPosition.xyz + ubo.lightPosition2.xyz) * 0.5 - pos;
-    float distanceToLight = length(positionToLightSource);
-    float attenuation = pow(clamp(1.0 - (distanceToLight / max(ubo.lightParams.x, 0.001)), 0.0, 1.0), 4.0) * ubo.lightParams.z;
+    // Diffuse irradiance
+    float a = length(L0), b = length(L1);
+    float NLavg = clamp(0.5 * (dot(N, L0) / a + dot(N, L1) / b), 0.0, 1.0);
+    float irr = 2.0 * NLavg / (a * b + dot(L0, L1) + 2.0);
 
-    vec3 Lpt = normalize(positionToLightSource);
+    // LTC specular
+    vec3 T1 = normalize(E - N * dot(N, E));
+    vec3 T2 = cross(N, T1);
+    mat3 toLocal = transpose(mat3(T1, T2, N));
 
-    float NL = max(dot(N, Lpt), 0.0);
     float NE = max(dot(N, E), 0.0);
-    vec3 H = normalize(E + L);
-    float LH = max(dot(L, H), 0.0);
+    vec2 uv = vec2(roughness, sqrt(1.0 - min(NE, 1.0))) * (63.0 / 64.0) + 0.5 / 64.0;
+    vec4 m = texture(ltc_1, uv);
+    vec4 amp = texture(ltc_2, uv);
+    mat3 Minv = mat3(vec3(m.x, 0, m.y), vec3(0, 1, 0), vec3(m.z, 0, m.w));
 
-    float NDF = distributionGGX(N, H, roughness);
-    float G = geometrySmith(N, E, L, roughness);
-    vec3 F = fresnel(max(dot(H, E), 0.0), f0);
-    
-    vec3 kD = vec3(1.0) - F;
-    
-    // Based on Hanrahan-Krueger BRDF approximation of isotropic BSSRDF
-    // 1.25 scale is used to (roughly) preserve albedo
-    // fss90 used to "flatten" retroreflection based on roughness
+    float radius = max(ubo.lightParams.y, 0.001);
+    float len = max(length(Ld), 0.001);
+    vec3 specular = ltcLine(toLocal * L0, toLocal * L1, Minv, radius) / (2.0 * radius * len)
+                  * (f0*amp.x + (1.0 - f0)*amp.y);
+
+    // Diffuse and subsurface
+    vec3 L = normalize(0.5 * (L0 + L1));
+    vec3 H = normalize(E + L);
+    float NL = max(dot(N, L), 0.0);
+    float LH = max(dot(L, H), 0.0);
+    vec3 kD = vec3(1.0) - fresnel(max(dot(H, E), 0.0), f0);
+
     float FL = schlickFresnel(NL);
     float FV = schlickFresnel(NE);
     float fss90 = LH * LH * max(roughness, 0.00001);
     float fss = mix(1.0, fss90, FL) * mix(1.0, fss90, FV);
     float ss = 1.25 * (fss * (1.0 / max(NL + NE, 0.1) - 0.5) + 0.5);
-    
-    vec3 diffuse = INVPI * baseColor * mix(kD * NL * occlusion, vec3(ss), subsurface) * (1.0 - metallic);
-    
-    vec3 numerator = NDF * G * F;
-    float denominator = 4.0 * max(dot(N, E), 0.0) * NL;
-    vec3 specular = numerator / max(denominator, 0.00001);
-    
-    vec3 lightColorLinear = toLinear(ubo.lightColor.rgb);
-    
-    vec3 incomingLight = lightColorLinear * attenuation;
-    vec3 radiance = (diffuse * lightDiffuse + specular * lightSpecular * NL) * incomingLight;
+    ss /= dot(0.5 * (L0 + L1), 0.5 * (L0 + L1)) + 1.0;
 
-    return radiance;
+    vec3 diffuse = baseColor * mix(kD * irr * occlusion, vec3(ss), subsurface) * (1.0 - metallic);
+
+    return (diffuse * lightDiffuse + specular * lightSpecular)
+           * toLinear(ubo.lightColor.rgb) * attenuation;
 }
 
 vec3 lightRadianceSpot(
@@ -265,7 +289,7 @@ vec3 lightRadianceSpot(
     float fss = mix(1.0, fss90, FL) * mix(1.0, fss90, FV);
     float ss = 1.25 * (fss * (1.0 / max(NL + NE, 0.1) - 0.5) + 0.5);
     
-    vec3 diffuse = INVPI * baseColor * mix(kD * NL * occlusion, vec3(ss), subsurface) * (1.0 - metallic);
+    vec3 diffuse = baseColor * mix(kD * NL * occlusion, vec3(ss), subsurface) * (1.0 - metallic);
 
     vec3 numerator = NDF * G * F;
     float denominator = 4.0 * max(dot(N, E), 0.0) * NL;

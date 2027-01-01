@@ -28,6 +28,7 @@ module dagon.render.deferred.passes.lightvolume;
 
 import dlib.core.memory;
 import dlib.core.ownership;
+import dlib.core.stream;
 import dlib.math.base;
 import dlib.math.utils;
 import dlib.math.vector;
@@ -38,8 +39,10 @@ import dlib.image.color;
 import dagon.core.sdl3;
 import dagon.core.gpu;
 import dagon.core.crashhandler;
+import dagon.core.logger;
 import dagon.graphics.state;
 import dagon.graphics.entity;
+import dagon.graphics.texture;
 import dagon.graphics.material;
 import dagon.graphics.mesh;
 import dagon.graphics.shapes;
@@ -47,6 +50,7 @@ import dagon.graphics.light;
 import dagon.graphics.psm;
 import dagon.graphics.shader;
 import dagon.graphics.shadowatlas;
+import dagon.resource.dds;
 import dagon.render.deferred.passes.dpsm;
 import dagon.render.renderer;
 import dagon.render.pass;
@@ -90,6 +94,8 @@ class LightVolumeShader: Shader
    public:
     /// The pass that renders the shadow atlas.
     DPSMPass shadowPass;
+    Texture ltc1;
+    Texture ltc2;
     
     this(GPU gpu, Owner owner)
     {
@@ -187,6 +193,11 @@ class LightVolumeShader: Shader
             pass.bindDefaultTexture(PipelineStage.Fragment, 5);
         }
         
+        if (ltc1)
+            pass.bindTexture(PipelineStage.Fragment, 6, ltc1);
+        if (ltc2)
+            pass.bindTexture(PipelineStage.Fragment, 7, ltc2);
+        
         pass.bindUniformBuffer(PipelineStage.Vertex, 0, &vsUBO);
         pass.bindUniformBuffer(PipelineStage.Fragment, 0, &fsUBO);
     }
@@ -203,6 +214,8 @@ class LightVolumePass: RenderPass
     SDL_GPUColorTargetInfo colorTargetInfo;
     
    public:
+    bool valid = true;
+    
     this(Renderer renderer, GBuffer gbuffer, DPSMPass shadowPass)
     {
         super(renderer);
@@ -304,6 +317,56 @@ class LightVolumePass: RenderPass
         numColorTargets = 1;
         depthStencilTargetInfo = null;
         enableDepthTarget = false;
+        
+        TextureCreationOptions ltcOptions = {
+            generateMipmaps: false,
+            repeatUV: false,
+            bilinearFiltering: true,
+            anisotropicFiltering: false
+        };
+        
+        string ltc1Path = "data/__internal/textures/ltc_1.dds";
+        string ltc2Path = "data/__internal/textures/ltc_2.dds";
+        
+        lightVolumeShader.ltc1 = loadLTCTable(ltc1Path, &ltcOptions);
+        if (lightVolumeShader.ltc1 is null)
+        {
+            valid = false;
+            logError("Failed to load ", ltc1Path);
+        }
+        
+        lightVolumeShader.ltc2 = loadLTCTable(ltc2Path, &ltcOptions);
+        if (lightVolumeShader.ltc2 is null)
+        {
+            valid = false;
+            logError("Failed to load ", ltc2Path);
+        }
+    }
+    
+    protected Texture loadLTCTable(string path, TextureCreationOptions* options)
+    {
+        logDebug("Loading ", path, "...");
+        
+        // Ugly, but works
+        InputStream istrm = gpu.application.openFile(path);
+        if (istrm is null)
+            return null;
+        TextureBuffer buffer;
+        Texture texture;
+        if (loadDDS(istrm, &buffer))
+        {
+            texture = New!Texture(gpu, this);
+            if (!texture.create(&buffer, options))
+            {
+                deleteOwnedObject(texture);
+                texture = null;
+            }
+            
+            if (buffer.data.length)
+                Delete(buffer.data);
+        }
+        Delete(istrm);
+        return texture;
     }
     
     override void render(GraphicsState* state)
