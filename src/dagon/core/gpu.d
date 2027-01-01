@@ -52,10 +52,12 @@ import dagon.core.logger;
 import dagon.graphics.texture;
 import dagon.graphics.resampler;
 
-/// Supported GPU API backends. Only Vulkan is supported at the moment.
+/// Supported GPU API backends.
 enum GPUBackend
 {
-    Vulkan = 0
+    Auto = 0,
+    Vulkan = 1,
+    D3D12 = 2
 }
 
 /**
@@ -136,17 +138,21 @@ class GPU: Owner
      *   application = The parent Application instance.
      *   owner       = Optional owner for memory management.
      */
-    this(Application application, Owner owner = null)
+    this(Application application, GPUBackend gpuBackend, Owner owner = null)
     {
         super(owner);
         this.application = application;
+        if (gpuBackend != GPUBackend.Auto)
+            backend = gpuBackend;
         if (application.window)
         {
             // Initialize GPU device
             
             string backendStr;
             if (backend == GPUBackend.Vulkan)
-                backendStr = "Vulkan";
+                backendStr = "vulkan";
+            else if (backend == GPUBackend.D3D12)
+                backendStr = "direct3d12";
             else
                 exitWithError("Unsupported GPU API backend: " ~ backend.to!string);
             
@@ -157,16 +163,21 @@ class GPU: Owner
             SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, toStringz(backendStr));
             if (backend == GPUBackend.Vulkan)
                 SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+            else if (backend == GPUBackend.D3D12)
+                SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXBC_BOOLEAN, true);
             
-            // The resampling compute shaders write to storage images of any format.
-            // VkPhysicalDeviceFeatures is an array of 55 VkBool32 flags,
-            // number 32 of which is shaderStorageImageWriteWithoutFormat.
-            uint[55] vulkanFeatures = 0;
-            vulkanFeatures[32] = 1;
-            SDL_GPUVulkanOptions vulkanOptions;
-            vulkanOptions.vulkan_api_version = 1 << 22; // VK_API_VERSION_1_0
-            vulkanOptions.vulkan_10_physical_device_features = vulkanFeatures.ptr;
-            SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vulkanOptions);
+            if (backend == GPUBackend.Vulkan)
+            {
+                // The resampling compute shaders write to storage images of any format.
+                // VkPhysicalDeviceFeatures is an array of 55 VkBool32 flags,
+                // number 32 of which is shaderStorageImageWriteWithoutFormat.
+                uint[55] vulkanFeatures = 0;
+                vulkanFeatures[32] = 1;
+                SDL_GPUVulkanOptions vulkanOptions;
+                vulkanOptions.vulkan_api_version = 1 << 22; // VK_API_VERSION_1_0
+                vulkanOptions.vulkan_10_physical_device_features = vulkanFeatures.ptr;
+                SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vulkanOptions);
+            }
             
             if (application.useOpenXR)
             {

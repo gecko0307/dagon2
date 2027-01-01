@@ -92,6 +92,7 @@ version(Windows)
     pragma(lib, "user32");
     
     import core.sys.windows.windows;
+    import dagon.graphics.shader.d3dcompiler;
     
     enum CP_UTF8 = 65001;
     
@@ -460,6 +461,12 @@ class Application: EventListener, Updateable
     
     /// SPIRV-Cross context.
     spvc_context spvcContext;
+    
+    /// D3DCompiler.
+    D3DCompiler d3dcompiler;
+    
+    ///
+    bool d3dAvailable = false;
     
     /// Operating system.
     OperatingSystem os;
@@ -1022,6 +1029,14 @@ class Application: EventListener, Updateable
         if (spvc_context_create(&spvcContext) != SPVC_SUCCESS)
             exitWithError("spvc_context_create failed");
         
+        // Load D3DCompiler
+        version(Windows)
+        {
+            d3dAvailable = d3dcompiler.load("C:\\Windows\\System32\\d3dcompiler_47.dll");
+            if (!d3dAvailable)
+                logWarning("Failed to load D3DCompiler");
+        }
+        
         // Load FreeType
         if (freetypeLibraryPath.length)
             loadedFTSupport = loadFreeType(freetypeLibraryPath.toStringz);
@@ -1454,7 +1469,8 @@ class Application: EventListener, Updateable
             textureCacheStorage.enableLogging = cast(bool)(config.props["gpu.textureCache.enableLogging"].toUInt);
         
         // Init GPU
-        gpu = New!GPU(this);
+        GPUBackend gpuBackend = GPUBackend.Vulkan;
+        gpu = New!GPU(this, gpuBackend);
         if (gpu.device)
         {
             logInfo("GPU device: ", gpu.deviceName);

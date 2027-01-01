@@ -40,6 +40,8 @@ DEALINGS IN THE SOFTWARE.
  */
 module dagon.graphics.shader.shadermodule;
 
+import core.stdc.string;
+
 import std.stdio;
 import std.file;
 import std.conv;
@@ -72,10 +74,11 @@ enum ShaderSourceType
     File = 1
 }
 
-/// Shader source languages enumeration.
+/// Shader languages enumeration.
 enum ShaderLanguage
 {
-    GLSL = 0
+    GLSL = 0,
+    HLSL = 1
 }
 
 /**
@@ -307,13 +310,14 @@ class ShaderModule: Owner
                 }
                 else
                 {
-                    valid = false;
                     logError("Shader compilation failed");
+                    valid = false;
                 }
             }
         }
         else
         {
+            logError(name, ": unsupported source language ", sourceLanguage);
             valid = false;
         }
         
@@ -487,13 +491,39 @@ class ShaderModule: Owner
         if (!valid)
             return false;
         
-        ubyte[] vsSPIRVBytes = spirvAsBytes;
-        
         SDL_GPUShaderCreateInfo info;
-        info.code = vsSPIRVBytes.ptr;
-        info.code_size = vsSPIRVBytes.length;
-        info.entrypoint = entryPoint.toStringz;
-        info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+        
+        if (gpu.backend == GPUBackend.Vulkan)
+        {
+            ubyte[] vsSPIRVBytes = spirvAsBytes;
+            info.code = vsSPIRVBytes.ptr;
+            info.code_size = vsSPIRVBytes.length;
+            info.entrypoint = entryPoint.toStringz;
+            info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+        }
+        else if (gpu.backend == GPUBackend.D3D12)
+        {
+            string hlsl = toHLSL();
+            if (hlsl.length == 0)
+                return false;
+            if (!gpu.application.d3dAvailable)
+                return false;
+            
+            const(char)* ep = entryPoint.toStringz;
+            const(char)* shaderModel;
+            if (pipelineStage == PipelineStage.Vertex)
+                shaderModel = "vs_5_1";
+            else if (pipelineStage == PipelineStage.Fragment)
+                shaderModel = "fs_5_1";
+            ubyte[] dxbc = gpu.application.d3dcompiler.compile(hlsl, ep, shaderModel);
+            if (dxbc.length == 0)
+                return false;
+            
+            info.code = dxbc.ptr;
+            info.code_size = dxbc.length;
+            info.entrypoint = ep;
+            info.format = SDL_GPU_SHADERFORMAT_DXBC;
+        }
         
         if (pipelineStage == PipelineStage.Vertex)
             info.stage = SDL_GPU_SHADERSTAGE_VERTEX;
@@ -522,5 +552,43 @@ class ShaderModule: Owner
             SDL_ReleaseGPUShader(gpu.device, shader);
             shader = null;
         }
+    }
+    
+    string toHLSL()
+    {
+        if (!valid)
+            return "";
+        
+        spvc_parsed_ir ir = null;
+        spvc_context_parse_spirv(gpu.application.spvcContext, spirv.ptr, spirv.length, &ir);
+
+        spvc_compiler compiler = null;
+        spvc_compiler_options options = null;
+        spvc_context_create_compiler(gpu.application.spvcContext, SPVC_BACKEND_HLSL, ir, SPVC_CAPTURE_MODE_TAKE_OWNERSHIP, &compiler);
+        
+        spvc_compiler_create_compiler_options(compiler, &options);
+        spvc_compiler_options_set_uint(options, SPVC_COMPILER_OPTION_HLSL_SHADER_MODEL, 51);
+        spvc_compiler_install_compiler_options(compiler, options);
+
+        const(char)* hlsl = null;
+        if (spvc_compiler_compile(compiler, &hlsl) != SPVC_SUCCESS || hlsl is null)
+        {
+            logError("HLSL translation error");
+            return "";
+        }
+        
+        size_t len = strlen(hlsl);
+        if (len == 0)
+        {
+            logError("HLSL translation error: output is empty");
+            return "";
+        }
+        
+        char[] result = New!(char[])(len);
+        result[] = hlsl[0..len];
+        
+        spvc_context_release_allocations(gpu.application.spvcContext);
+        
+        return cast(string)result;
     }
 }

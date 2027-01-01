@@ -36,7 +36,9 @@ module dagon.graphics.shader;
 
 public
 {
+    import dagon.graphics.shader.d3dcompiler;
     import dagon.graphics.shader.glsl;
     import dagon.graphics.shader.shader;
     import dagon.graphics.shader.shadermodule;
+    import dagon.graphics.shader.std140;
 }
