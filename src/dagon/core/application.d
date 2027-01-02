@@ -1474,13 +1474,18 @@ class Application: EventListener, Updateable
             textureCacheStorage.enableLogging = cast(bool)(config.props["gpu.textureCache.enableLogging"].toUInt);
         
         // Init GPU
-        GPUBackend gpuBackend = GPUBackend.Vulkan;
+        GPUBackend gpuBackend = GPUBackend.Auto;
         if ("gpu.backend" in config.props)
         {
             uint backendNum = config.props["gpu.backend"].toUInt;
             if (backendNum > GPUBackend.D3D12)
                 exitWithError("Invalid GPU backend " ~ backendNum.to!string);
             gpuBackend = cast(GPUBackend)backendNum;
+        }
+        version(Posix)
+        {
+            if (gpuBackend == GPUBackend.D3D12)
+                gpuBackend = GPUBackend.Vulkan;
         }
         if ("gpu.debugOutput" in config.props)
             gpuDebug = cast(bool)config.props["gpu.debugOutput"].toUInt;

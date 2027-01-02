@@ -144,6 +144,11 @@ class GPU: Owner
         this.application = application;
         if (gpuBackend != GPUBackend.Auto)
             backend = gpuBackend;
+        version(Posix)
+        {
+            if (backend == GPUBackend.D3D12)
+                backend = GPUBackend.Vulkan;
+        }
         if (application.window)
         {
             // Initialize GPU device

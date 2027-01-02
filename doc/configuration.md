@@ -154,6 +154,10 @@ Locale settings:
 
 GPU settings:
 
+* `gpu.backend` - a numeric constant. Specifies the underlying graphics API. Default is `Auto`
+  * `Auto` = `0` - let the engine choose the optimal backend automatically
+  * `Vulkan` = `1` - use Vulkan
+  * `D3D12` = `2` - use Direct3D 12
 * `gpu.shaderCache.enabled` - `0` or `1`, cache compiled shader binaries (SPIR-V code) to files for reuse instead of compiling shaders on each run. Default is `1`
 * `gpu.shaderCache.path` - path to a folder for storing cached shader binaries. Default is `"data/__internal/shader_cache"`
 * `gpu.shaderCache.path.windows` - overrides `gpu.shaderCache.path` under Windows
