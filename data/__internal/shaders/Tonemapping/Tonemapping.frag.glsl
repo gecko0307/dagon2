@@ -77,7 +77,7 @@ vec3 agxLook(vec3 color, int look)
     float sat = ubo.agxPowerSat.w;
     
     // ASC CDL
-    color = pow(color * slope + offset, power);
+    color = pow(abs(color * slope + offset), power);
 
     return luma + sat * (color - luma);
 }
@@ -165,7 +165,7 @@ vec3 ccLUT(vec3 color, bool linearOut)
 {
     vec3 outputColor = texture(colorLookupTable, color).rgb;
     if (linearOut)
-        return pow(outputColor, vec3(2.2));
+        return pow(abs(outputColor), vec3(2.2));
     else
         return outputColor;
 }
@@ -174,7 +174,7 @@ vec3 ccMatrix(vec3 color, mat4 colorMatrix, bool linearOut)
 {
     vec3 outputColor = (colorMatrix * vec4(color, 1.0)).rgb;
     if (linearOut)
-        return pow(outputColor, vec3(2.2));
+        return pow(abs(outputColor), vec3(2.2));
     else
         return outputColor;
 }
@@ -194,12 +194,12 @@ void main()
     }
     
     vec3 outputColor;
-    if (ubo.flags[0] == TONEMAPPER_NONE)
-        outputColor = clamp(inputColor, ubo.hdrClampingParams.x, ubo.hdrClampingParams.y);
-    else if (ubo.flags[0] == TONEMAPPER_AGX_BASE)
+    if (ubo.flags[0] == TONEMAPPER_AGX_BASE)
         outputColor = tonemapAgX(inputColor, AGX_LOOK_BASE);
     else if (ubo.flags[0] == TONEMAPPER_AGX_CUSTOM)
         outputColor = tonemapAgX(inputColor, AGX_LOOK_CUSTOM);
+    else
+        outputColor = clamp(inputColor, ubo.hdrClampingParams.x, ubo.hdrClampingParams.y);
     
     const bool linearOutput = ubo.flags[2] != 0;
     const uint gradingMode = ubo.flags[1];
@@ -213,7 +213,7 @@ void main()
     else if (gradingMode == 2)
     {
         // Use gamma-corrected input
-        outputColor = pow(outputColor, vec3(1.0 / 2.2));
+        outputColor = pow(abs(outputColor), vec3(1.0 / 2.2));
         outputColor = ccLUT(outputColor, linearOutput);
     }
     else if (gradingMode == 1)
@@ -221,7 +221,7 @@ void main()
         outputColor = ccMatrix(outputColor, ubo.colorMatrix, linearOutput);
     }
     else if (!linearOutput)
-        outputColor = pow(outputColor, vec3(1.0 / 2.2));
+        outputColor = pow(abs(outputColor), vec3(1.0 / 2.2));
     
     outColor = vec4(outputColor, 1.0);
 }

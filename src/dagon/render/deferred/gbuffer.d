@@ -362,21 +362,27 @@ class GBuffer: Owner
         
         // Clear temporal accumulation
         SDL_GPUCommandBuffer* clearCmd = SDL_AcquireGPUCommandBuffer(gpu.device);
+
         SDL_GPUColorTargetInfo[3] clearTargets;
         clearTargets[0].texture = velocityBuffer;
-        clearTargets[0].load_op = SDL_GPU_LOADOP_CLEAR;
-        clearTargets[0].store_op = SDL_GPU_STOREOP_STORE;
-        clearTargets[0].clear_color = SDL_FColor(0.0f, 0.0f, 0.0f, 0.0f);
         clearTargets[1].texture = reflectionBuffer1;
-        clearTargets[1].load_op = SDL_GPU_LOADOP_CLEAR;
-        clearTargets[1].store_op = SDL_GPU_STOREOP_STORE;
-        clearTargets[1].clear_color = SDL_FColor(0.0f, 0.0f, 0.0f, 0.0f);
         clearTargets[2].texture = reflectionBuffer2;
-        clearTargets[2].load_op = SDL_GPU_LOADOP_CLEAR;
-        clearTargets[2].store_op = SDL_GPU_STOREOP_STORE;
-        clearTargets[2].clear_color = SDL_FColor(0.0f, 0.0f, 0.0f, 0.0f);
-        SDL_GPURenderPass* clearPass = SDL_BeginGPURenderPass(clearCmd, clearTargets.ptr, clearTargets.length, null);
+
+        foreach(ref target; clearTargets)
+        {
+            target.load_op = SDL_GPU_LOADOP_CLEAR;
+            target.store_op = SDL_GPU_STOREOP_STORE;
+            target.clear_color = SDL_FColor(0.0f, 0.0f, 0.0f, 0.0f);
+        }
+
+        // Full resolution
+        SDL_GPURenderPass* clearPass = SDL_BeginGPURenderPass(clearCmd, &clearTargets[0], 1, null);
         SDL_EndGPURenderPass(clearPass);
+
+        // Reflection resolution (both buffers have the same size)
+        clearPass = SDL_BeginGPURenderPass(clearCmd, &clearTargets[1], 2, null);
+        SDL_EndGPURenderPass(clearPass);
+
         SDL_SubmitGPUCommandBuffer(clearCmd);
     }
     

@@ -10,7 +10,7 @@ vec3 unproject(mat4 invProjMatrix, vec3 ndc)
 
 vec3 toLinear(vec3 v)
 {
-    return pow(v, vec3(2.2));
+    return pow(abs(v), vec3(2.2));
 }
 
 vec3 fresnelRoughness(float cosTheta, vec3 f0, float roughness)
@@ -104,7 +104,7 @@ void main()
     float diffuseOcclusion = 1.0;
     if ((ubo.flags[FLAGS_TEXTURE] & TEXFLAG_HAS_OCCLUSION_BUFFER) != 0)
         diffuseOcclusion = texture(occlusionBuffer, texCoords).r;
-    float specularOcclusion = clamp(pow(NE + diffuseOcclusion, exp2(1.0 - roughness)) - 1.0 + diffuseOcclusion, 0.0, 1.0);
+    float specularOcclusion = clamp(pow(abs(NE + diffuseOcclusion), exp2(1.0 - roughness)) - 1.0 + diffuseOcclusion, 0.0, 1.0);
     
     vec3 f0 = mix(vec3(f0_scalar), baseColor, metallic);
     

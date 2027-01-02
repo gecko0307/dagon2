@@ -308,7 +308,7 @@ class HairPass: RenderPass
             */
         }
         
-        pipelineCreateInfo.target_info.num_color_targets = 3;
+        pipelineCreateInfo.target_info.num_color_targets = cast(uint)colorTargetsDescription.length;
         pipelineCreateInfo.target_info.color_target_descriptions = colorTargetsDescription.ptr;
         pipelineCreateInfo.target_info.depth_stencil_format = gbuffer.config.depthStencilTargetFormat;
         pipelineCreateInfo.target_info.has_depth_stencil_target = true;

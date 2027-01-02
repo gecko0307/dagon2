@@ -14,7 +14,7 @@ vec3 unproject(mat4 invProjMatrix, vec3 ndc)
 
 vec3 toLinear(vec3 v)
 {
-    return pow(v, vec3(2.2));
+    return pow(abs(v), vec3(2.2));
 }
 
 layout(set = 2, binding = 0) uniform sampler2D depthBuffer;

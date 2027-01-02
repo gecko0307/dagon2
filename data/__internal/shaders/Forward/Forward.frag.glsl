@@ -2,7 +2,7 @@
 
 vec3 toLinear(vec3 v)
 {
-    return pow(v, vec3(2.2));
+    return pow(abs(v), vec3(2.2));
 }
 
 layout(std140, set = 3, binding = 0) uniform UniformBuffer

@@ -57,7 +57,7 @@ float schlickFresnel(float u)
 
 vec3 toLinear(vec3 v)
 {
-    return pow(v, vec3(2.2));
+    return pow(abs(v), vec3(2.2));
 }
 
 layout(set = 2, binding = 0) uniform sampler2D colorBuffer;

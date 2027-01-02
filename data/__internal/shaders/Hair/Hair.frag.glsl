@@ -2,7 +2,7 @@
 
 vec3 toLinear(vec3 v)
 {
-    return pow(v, vec3(2.2));
+    return pow(abs(v), vec3(2.2));
 }
 
 float interleavedGradientNoise(vec2 uv)

@@ -31,7 +31,7 @@ mat3 cotangentFrame(in vec3 N, in vec3 p, in vec2 uv)
 
 vec3 toLinear(vec3 v)
 {
-    return pow(v, vec3(2.2));
+    return pow(abs(v), vec3(2.2));
 }
 
 #define FLAGS_TEXTURE 0

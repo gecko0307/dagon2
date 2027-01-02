@@ -30,7 +30,7 @@ vec3 sampleHemisphere(float u1, float u2)
 vec3 getDirectionForCubemapFace(uint faceIndex, vec2 uv)
 {
     uv = uv * 2.0 - 1.0;
-    vec3 dir;
+    vec3 dir = vec3(0.0);
     if (faceIndex == 0)      dir = normalize(vec3(1.0,   -uv.y, -uv.x)); // +X
     else if (faceIndex == 1) dir = normalize(vec3(-1.0,  -uv.y,  uv.x)); // -X
     else if (faceIndex == 2) dir = normalize(vec3(uv.x,   1.0,   uv.y)); // +Y
@@ -93,7 +93,7 @@ void main()
 {
     vec3 N = getDirectionForCubemapFace(cubemapFaceIndex, texCoords);
 
-    vec3 irradiance = vec3(0);
+    vec3 irradiance = vec3(0.0);
 
     for (uint i = 0; i < numSamples; ++i)
     {

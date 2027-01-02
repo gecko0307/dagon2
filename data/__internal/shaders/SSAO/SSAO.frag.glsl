@@ -49,18 +49,25 @@ vec3 eyePosition(vec2 uv, float depth)
 // faded towards the unoccluded value as the sample leaves the radius
 float horizonCos(vec2 pixel, vec2 fullSize, vec3 P, vec3 V, float radius, float lowCos, float current)
 {
-    if (any(lessThan(pixel, vec2(0.0))) || any(greaterThanEqual(pixel, fullSize)))
-        return current;
-    ivec2 texel = ivec2(pixel);
-    float depth = texelFetch(depthBuffer, texel, 0).x;
-    if (depth == 1.0)
-        return current;
-    vec3 delta = eyePosition((vec2(texel) + 0.5) / fullSize, depth) - P;
-    float dist = length(delta);
-    if (dist < 1e-5)
-        return current;
-    float weight = 1.0 - smoothstep(0.5 * radius, radius, dist);
-    return max(current, mix(lowCos, dot(delta / dist, V), weight));
+    float result = current;
+    
+    if (all(greaterThanEqual(pixel, vec2(0.0))) && all(lessThan(pixel, fullSize)))
+    {
+        ivec2 texel = ivec2(pixel);
+        float depth = texelFetch(depthBuffer, texel, 0).x;
+        if (depth != 1.0)
+        {
+            vec3 delta = eyePosition((vec2(texel) + 0.5) / fullSize, depth) - P;
+            float dist = length(delta);
+            if (dist >= 1e-5)
+            {
+                float weight = 1.0 - smoothstep(0.5 * radius, radius, dist);
+                result = max(current, mix(lowCos, dot(delta / dist, V), weight));
+            }
+        }
+    }
+    
+    return result;
 }
 
 float gtao(vec2 center, vec2 fullSize, vec3 P, vec3 N, float pixelRadius, float radius)
@@ -68,8 +75,8 @@ float gtao(vec2 center, vec2 fullSize, vec3 P, vec3 N, float pixelRadius, float 
     vec3 V = normalize(-P);
     
     uint samples = ubo.iparams[IPARAM_NUM_SAMPLES];
-    int slices = samples >= 24u? 3 : 2;
-    int steps = max(2, int(samples) / (2 * slices));
+    uint slices = samples >= 24u? 3 : 2;
+    uint steps = max(2, int(samples) / (2 * slices));
     
     // 4x4 spatial pattern (cancelled by the denoiser) plus a temporal sequence
     ivec2 p = ivec2(gl_FragCoord.xy);
@@ -86,7 +93,7 @@ float gtao(vec2 center, vec2 fullSize, vec3 P, vec3 N, float pixelRadius, float 
     
     float visibility = 0.0;
     
-    for (int s = 0; s < slices; s++)
+    for (uint s = 0; s < slices; s++)
     {
         float phi = (float(s) + noiseSlice) * PI / float(slices);
         vec3 dir = vec3(cos(phi), sin(phi), 0.0);
@@ -106,7 +113,7 @@ float gtao(vec2 center, vec2 fullSize, vec3 P, vec3 N, float pixelRadius, float 
         float cos1 = lowCos1;
         float cos2 = lowCos2;
         
-        for (int i = 0; i < steps; i++)
+        for (uint i = 0; i < steps; i++)
         {
             float t = (float(i) + fract(noiseStep + float(s) * 0.618034)) / float(steps);
             // Denser near the center; never sample the center texel itself
@@ -137,8 +144,8 @@ vec2 history(vec2 uv, float expectedDepth)
     
     float sum = 0.0;
     float total = 0.0;
-    for (int y = 0; y <= 1; y++)
-    for (int x = 0; x <= 1; x++)
+    for (uint y = 0; y <= 1; y++)
+    for (uint x = 0; x <= 1; x++)
     {
         ivec2 texel = clamp(base + ivec2(x, y), ivec2(0), size - 1);
         vec2 h = texelFetch(prevOcclusionBuffer, texel, 0).rg;

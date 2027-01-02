@@ -2,7 +2,7 @@
 
 vec3 sRGB(vec3 v)
 {
-    return mix(12.92 * v, 1.055 * pow(v, vec3(0.41666)) - 0.055, lessThan(vec3(0.0031308), v));
+    return mix(12.92 * v, 1.055 * pow(abs(v), vec3(0.41666)) - 0.055, lessThan(vec3(0.0031308), v));
 }
 
 #define COLOR_PROFILE_GAMMA22 0
@@ -27,11 +27,11 @@ void main()
     
     vec3 outputColor = inputColor.rgb;
     if (ubo.flags[0] == COLOR_PROFILE_GAMMA22)
-        outputColor = pow(outputColor, vec3(1.0 / 2.2));
+        outputColor = pow(abs(outputColor), vec3(1.0 / 2.2));
     else if (ubo.flags[0] == COLOR_PROFILE_SRGB)
         outputColor = sRGB(outputColor);
     else if (ubo.flags[0] == COLOR_PROFILE_GAMMA44)
-        outputColor = pow(outputColor, vec3(1.0 / 2.4));
+        outputColor = pow(abs(outputColor), vec3(1.0 / 2.4));
     
     outColor = vec4(outputColor, 1.0);
 }

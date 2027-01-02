@@ -512,7 +512,7 @@ class ShaderModule: Owner
             case PipelineStage.Fragment: shaderModel = "ps_5_1"; break;
             case PipelineStage.Compute:  shaderModel = "cs_5_1"; break;
         }
-        dxbc = gpu.application.d3dcompiler.compile(hlsl, ep, shaderModel);
+        dxbc = gpu.application.d3dcompiler.compile(hlsl, name.toStringz, ep, shaderModel);
         return dxbc.length > 0;
     }
     
@@ -533,26 +533,6 @@ class ShaderModule: Owner
         }
         else if (gpu.backend == GPUBackend.D3D12)
         {
-            /*
-            string hlsl = toHLSL();
-            scope(exit) Delete(hlsl);
-            if (hlsl.length == 0)
-                return false;
-            if (!gpu.application.d3dAvailable)
-                return false;
-            
-            const(char)* ep = entryPoint.toStringz;
-            const(char)* shaderModel;
-            if (pipelineStage == PipelineStage.Vertex)
-                shaderModel = "vs_5_1";
-            else if (pipelineStage == PipelineStage.Fragment)
-                shaderModel = "ps_5_1";
-            else if (pipelineStage == PipelineStage.Compute)
-                shaderModel = "cs_5_1";
-            dxbc = gpu.application.d3dcompiler.compile(hlsl, ep, shaderModel);
-            if (dxbc.length == 0)
-                return false;
-            */
             if (!compileDXBC())
                 return false;
             

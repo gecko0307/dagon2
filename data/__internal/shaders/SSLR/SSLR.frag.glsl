@@ -13,7 +13,7 @@ vec3 unproject(mat4 invProjMatrix, vec3 ndc)
 
 vec3 toLinear(vec3 v)
 {
-    return pow(v, vec3(2.2));
+    return pow(abs(v), vec3(2.2));
 }
 
 vec3 fresnel(float cosTheta, vec3 f0)
@@ -174,8 +174,6 @@ const float samplingJitter = 0.8; // 0.9
 vec4 sslr(vec3 P, vec3 R, float roughness)
 {
     float roughnessFactor = 1.0 - clamp((roughness - 0.2) / (0.5 - 0.2), 0.0, 1.0);
-    if (roughnessFactor <= 0.0)
-        return vec4(0.0);
 
     vec4 color = vec4(0.0, 0.0, 0.0, 0.0);
     float jitter = hash(texCoords * 467.759 + time) * samplingJitter;
@@ -198,7 +196,7 @@ vec4 sslr(vec3 P, vec3 R, float roughness)
     float I23 = ubo.invProjectionMatrix[2][3];
     float I33 = ubo.invProjectionMatrix[3][3];
 
-    for (uint i = 0; i <= samples; i++)
+    for (uint i = 0; roughnessFactor > 0.0 && i <= samples; i++)
     {
         float t = (float(i) + jitter) * invSamples * maxDistance;
         vec3 samplePos = P + R * t;
@@ -260,8 +258,6 @@ vec4 sslr(vec3 P, vec3 R, float roughness)
 
                 float midDepth = textureLod(depthBuffer, midUV, 0.0).x;
                 
-                //vec3 midHitPos = unproject(ubo.invProjectionMatrix, vec3(midUV, midDepth));
-                
                 // Optimized unproject
                 vec2 midNdcXY = midUV * 2.0 - 1.0;
                 float midNdcZ = midDepth * 2.0 - 1.0;
@@ -291,7 +287,8 @@ vec4 sslr(vec3 P, vec3 R, float roughness)
             float screenFade = borderFactor.x * borderFactor.y;
             float alpha = clamp(screenFade, 0.0, 1.0) * roughnessFactor;
 
-            return vec4(textureLod(radianceBuffer, finalUV, 0.0).rgb, alpha);
+            color = vec4(textureLod(radianceBuffer, finalUV, 0.0).rgb, alpha);
+            break;
         }
         
         prevT = t;

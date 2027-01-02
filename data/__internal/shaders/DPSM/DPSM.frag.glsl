@@ -55,10 +55,11 @@ float surfaceDistance(vec3 normal)
     vec3 ray = vec3(xz.x, h * ubo.lightParams.y, xz.y);
     
     float denom = dot(normal, ray);
-    if (abs(denom) <= 0.000001)
-        return length(lightSpacePos);
-    
-    return dot(normal, lightSpacePos) / denom;
+    float result = length(lightSpacePos);
+    if (abs(denom) > 0.000001)
+        result = dot(normal, lightSpacePos) / denom;
+
+    return result;
 }
 
 void main()

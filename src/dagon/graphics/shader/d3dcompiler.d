@@ -101,6 +101,7 @@ struct D3DCompiler
      */
     ubyte[] compile(
         const(char)[] source,
+        const(char)* sourceName,
         const(char)* entryPoint,
         const(char)* target,
         UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL3)
@@ -120,7 +121,7 @@ struct D3DCompiler
 
         HRESULT hr = d3dCompile(
             source.ptr, source.length,
-            null, null, null,
+            sourceName, null, null,
             entryPoint, target,
             flags, 0,
             &code, &errors);

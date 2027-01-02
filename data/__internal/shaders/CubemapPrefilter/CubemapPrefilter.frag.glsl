@@ -106,7 +106,7 @@ vec3 prefilterEnvMap(float roughness, vec3 R)
 vec3 getDirectionForCubemapFace(uint faceIndex, vec2 uv)
 {
     uv = uv * 2.0 - 1.0;
-    vec3 dir;
+    vec3 dir = vec3(0.0);
     if (faceIndex == 0)      dir = normalize(vec3(1.0,   -uv.y, -uv.x)); // +X
     else if (faceIndex == 1) dir = normalize(vec3(-1.0,  -uv.y,  uv.x)); // -X
     else if (faceIndex == 2) dir = normalize(vec3(uv.x,   1.0,   uv.y)); // +Y

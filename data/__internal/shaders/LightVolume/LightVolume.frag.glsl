@@ -14,7 +14,7 @@ vec3 unproject(mat4 invProjMatrix, vec3 ndc)
 
 vec3 toLinear(vec3 v)
 {
-    return pow(v, vec3(2.2));
+    return pow(abs(v), vec3(2.2));
 }
 
 vec3 fresnel(float cosTheta, vec3 f0)
@@ -111,22 +111,26 @@ float Fwt(float d, float l)
 
 float ltcLine(vec3 p1, vec3 p2, mat3 Minv, float radius)
 {
-    if (length(cross(p1, p2)) < 1e-5) return 0.0;
-    
+    float result = 0.0;
     vec3 q1 = Minv * p1, q2 = Minv * p2;
-    if (q1.z <= 0.0 && q2.z <= 0.0) return 0.0;
-    vec3 wt = normalize(q2 - q1);
+    
+    if (length(cross(p1, p2)) >= 1e-5 && (q1.z > 0.0 || q2.z > 0.0))
+    {
+        vec3 wt = normalize(q2 - q1);
 
-    if (q1.z < 0.0) q1 = (q1*q2.z - q2*q1.z) / (q2.z - q1.z);
-    if (q2.z < 0.0) q2 = (q2*q1.z - q1*q2.z) / (q1.z - q2.z);
+        if (q1.z < 0.0) q1 = (q1*q2.z - q2*q1.z) / (q2.z - q1.z);
+        if (q2.z < 0.0) q2 = (q2*q1.z - q1*q2.z) / (q1.z - q2.z);
 
-    float l1 = dot(q1, wt), l2 = dot(q2, wt);
-    vec3 po = q1 - l1*wt;
-    float d = length(po);
-    float I = (Fpo(d,l2) - Fpo(d,l1)) * po.z + (Fwt(d,l2) - Fwt(d,l1)) * wt.z;
+        float l1 = dot(q1, wt), l2 = dot(q2, wt);
+        vec3 po = q1 - l1*wt;
+        float d = length(po);
+        float I = (Fpo(d,l2) - Fpo(d,l1)) * po.z + (Fwt(d,l2) - Fwt(d,l1)) * wt.z;
 
-    float w = 1.0 / length(inverse(transpose(Minv)) * normalize(cross(p1, p2)));
-    return radius * w * I / PI;
+        float w = 1.0 / length(inverse(transpose(Minv)) * normalize(cross(p1, p2)));
+        result = radius * w * I / PI;
+    }
+    
+    return result;
 }
 
 vec3 lightRadianceAreaSphere(

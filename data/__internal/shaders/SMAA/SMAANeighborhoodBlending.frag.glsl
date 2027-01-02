@@ -62,5 +62,5 @@ vec4 smaaNeighborhoodBlending(vec2 texcoord, vec4 offset[2], sampler2D colorTex,
 void main()
 {
     vec4 outputColor = smaaNeighborhoodBlending(texCoords, offset, colorBuffer, blendingWeightsBuffer);
-    outColor = vec4(pow(outputColor.rgb, vec3(2.2)).rgb, 1.0);
+    outColor = vec4(pow(abs(outputColor.rgb), vec3(2.2)).rgb, 1.0);
 }
