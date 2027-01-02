@@ -40,5 +40,6 @@ public
     import dagon.graphics.shader.glsl;
     import dagon.graphics.shader.shader;
     import dagon.graphics.shader.shadermodule;
+    import dagon.graphics.shader.dshb;
     import dagon.graphics.shader.std140;
 }

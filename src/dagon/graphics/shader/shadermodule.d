@@ -46,6 +46,7 @@ import std.stdio;
 import std.file;
 import std.conv;
 import std.string;
+import std.digest.sha;
 import std.algorithm.searching: count;
 
 import dlib.core.memory;
@@ -57,7 +58,11 @@ import dagon.core.sdl3;
 import dagon.core.gpu;
 import dagon.core.spvc;
 import dagon.graphics.shader.glsl;
+import dagon.graphics.shader.dshb;
 public import dagon.graphics.shader.std140;
+
+// Bump this when you change toHLSL options, compile flags or the D3D compiler
+private enum dxbcCacheVersion = "fxc-1";
 
 /// Programmable pipeline stages enumeration.
 enum PipelineStage
@@ -171,14 +176,18 @@ class ShaderStorageTexture: ShaderUniform
  * A shader module is an independent unit of compilation for a certain stage of the programmable pipeline.
  * It can be a vertex module, fragment module, or a compute module.
  * Shader module can be created from GLSL source code or directly from SPIR-V code.
- * `ShaderModule` automatically caches SPIR-V code to disk and reuses it at subsequent executions.
- * The shader is recompiled only if the source file's modification timestamp is newer
- * than the cached module's timestamp.
+ * `ShaderModule` automatically caches compiled code (SPIR-V and DXBC) to disk
+ * and reuses it at subsequent executions.
+ * GLSL is recompiled only if the source file's modification timestamp is newer
+ * than the cache file's timestamp. DXBC is recompiled when the SPIR-V changes.
  */
 class ShaderModule: Owner
 {
    protected:
     ubyte[] spirvInternal;
+    
+    /// Contents of the cache file (DSHB container)
+    ubyte[] binary;
     
    public:
     ///
@@ -255,6 +264,7 @@ class ShaderModule: Owner
         if (uniformBuffers.length) Delete(uniformBuffers);
         if (spirvInternal.length) Delete(spirvInternal);
         if (dxbc.length) Delete(dxbc);
+        if (binary.length) Delete(binary);
     }
     
     /**
@@ -277,16 +287,17 @@ class ShaderModule: Owner
             {
                 string filename = source;
                 ubyte[] data = globalResourceCache.load(ResourceType.Shader, name, filename);
-                if (data.length)
+                auto code = findChunk(data, ShaderFormat.SPIRV, ShaderKey.init);
+                if (code.length && code.length % 4 == 0)
                 {
                     compilationNeeded = false;
                     valid = true;
-                    spirvInternal = data;
-                    uint* ubytePtr = cast(uint*)spirvInternal.ptr;
-                    spirv = ubytePtr[0..spirvInternal.length / 4];
+                    binary = data;
+                    copySPIRV(code);
                 }
                 else
                 {
+                    if (data.length) Delete(data);
                     // TODO: shader preprocessor
                     sourceString = readText(filename);
                 }
@@ -304,12 +315,8 @@ class ShaderModule: Owner
                 if (res.success)
                 {
                     // Copy SPIR-V and delete the compilation context
-                    spirvInternal = New!(ubyte[])(res.spirv.length * 4);
-                    spirvInternal[] = cast(ubyte[])res.spirv[];
-                    uint* ubytePtr = cast(uint*)spirvInternal.ptr;
-                    spirv = ubytePtr[0..spirvInternal.length / 4];
+                    storeSPIRV(cast(const(ubyte)[])res.spirv[]);
                     valid = true;
-                    globalResourceCache.save(ResourceType.Shader, name, spirvInternal);
                     res.free();
                 }
                 else
@@ -343,8 +350,8 @@ class ShaderModule: Owner
     bool create(string name, uint[] spirv, PipelineStage pipelineStage)
     {
         this.name = name;
-        this.spirv = spirv;
         this.pipelineStage = pipelineStage;
+        storeSPIRV(cast(const(ubyte)[])spirv);
         this.valid = true;
         
         if (valid)
@@ -370,6 +377,30 @@ class ShaderModule: Owner
         }
         else
             return [];
+    }
+    
+    protected void copySPIRV(const(ubyte)[] code)
+    {
+        spirvInternal = New!(ubyte[])(code.length);
+        spirvInternal[] = code[];
+        spirv = cast(uint[])spirvInternal;
+    }
+    
+    /// Takes new SPIR-V and saves it to the cache
+    protected void storeSPIRV(const(ubyte)[] code)
+    {
+        copySPIRV(code);
+        
+        // Keep the other formats if the SPIR-V hasn't changed
+        binary = globalResourceCache.load(ResourceType.Shader, name);
+        if (findChunk(binary, ShaderFormat.SPIRV, ShaderKey.init) != code)
+        {
+            if (binary.length) Delete(binary);
+            binary = setChunk(null, ShaderFormat.SPIRV, ShaderKey.init, code);
+        }
+        
+        // Save even if unchanged, to update the file timestamp
+        globalResourceCache.save(ResourceType.Shader, name, binary);
     }
     
     protected bool analyze()
@@ -497,14 +528,28 @@ class ShaderModule: Owner
     
     bool compileDXBC()
     {
-        string hlsl = toHLSL();
-        scope(exit) Delete(hlsl);
-        if (hlsl.length == 0)
-            return false;
+        SHA1 sha;
+        sha.start();
+        sha.put(spirvAsBytes);
+        sha.put(cast(const(ubyte)[])dxbcCacheVersion);
+        ShaderKey key = sha.finish();
+        
+        auto cached = findChunk(binary, ShaderFormat.DXBC, key);
+        if (cached.length)
+        {
+            dxbc = New!(ubyte[])(cached.length);
+            dxbc[] = cached[];
+            return true;
+        }
+        
         if (!gpu.application.d3dAvailable)
             return false;
-
-        const(char)* ep = entryPoint.toStringz;
+        
+        string hlsl = toHLSL();
+        if (hlsl.length == 0)
+            return false;
+        scope(exit) Delete(hlsl);
+        
         const(char)* shaderModel;
         final switch (pipelineStage)
         {
@@ -512,8 +557,17 @@ class ShaderModule: Owner
             case PipelineStage.Fragment: shaderModel = "ps_5_1"; break;
             case PipelineStage.Compute:  shaderModel = "cs_5_1"; break;
         }
-        dxbc = gpu.application.d3dcompiler.compile(hlsl, name.toStringz, ep, shaderModel);
-        return dxbc.length > 0;
+        
+        dxbc = gpu.application.d3dcompiler.compile(hlsl, name.toStringz, entryPoint.toStringz, shaderModel);
+        if (dxbc.length == 0)
+            return false;
+        
+        ubyte[] updated = setChunk(binary, ShaderFormat.DXBC, key, dxbc);
+        if (binary.length) Delete(binary);
+        binary = updated;
+        globalResourceCache.save(ResourceType.Shader, name, binary);
+        
+        return true;
     }
     
     protected bool createSDLShader()

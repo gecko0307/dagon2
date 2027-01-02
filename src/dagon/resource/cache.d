@@ -308,6 +308,15 @@ class ResourceCache: Owner
         return res;
     }
     
+    /// Loads a cached file without checking it against a source file
+    ubyte[] load(uint resourceType, string name)
+    {
+        ResourceCacheStorage rcs = getStorage(resourceType);
+        if (rcs is null)
+            return [];
+        return rcs.loadFile(name);
+    }
+    
     ///
     ~this()
     {

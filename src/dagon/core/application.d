@@ -1464,7 +1464,7 @@ class Application: EventListener, Updateable
         else 
             .mkdirRecurse(textureCachePath);
         
-        shaderCacheStorage = resourceCache.addStorage(ResourceType.Shader, ".spv", shaderCachePath);
+        shaderCacheStorage = resourceCache.addStorage(ResourceType.Shader, ".dshb", shaderCachePath);
         textureCacheStorage = resourceCache.addStorage(ResourceType.Texture, ".dds", textureCachePath);
         
         if ("gpu.shaderCache.enableLogging" in config.props)
