@@ -26,6 +26,7 @@ If you like Dagon, support it on [Patreon](https://www.patreon.com/gecko0307) or
 > Note: Dagon 2 is in active development. Not all features and extensions of Dagon 1.0 are ported yet.
 
 * Vulkan and Direct3D 12 backends
+* Multi-format shader binary cache that supports SPIR-V, DXBC, DXIL and MSL
 * Scene graph
 * Virtual file system
 * Native [OBJ](https://en.wikipedia.org/wiki/Wavefront_.obj_file) format support. [glTF 2.0](https://www.khronos.org/gltf/), [FBX](https://en.wikipedia.org/wiki/FBX) and many other model formats support via [Assimp](https://github.com/assimp/assimp) library
