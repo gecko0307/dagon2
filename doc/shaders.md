@@ -6,11 +6,20 @@ Shader is a program for GPU. The term "shader" is somewhat vague because nowaday
 
 In a game renderer, fragment shaders are used to sample textures, evaluate BRDFs, compute shadowing, environmental effects and indirect lighting, and apply post-processing filters. Deferred renderer is a complex software utilizing many small, specialized shaders for different tasks (in contrast to forward renderer which usually uses a few large, branched "ubershaders"). Breaking rendering to a chain of passes means more control over the process and more sophisticated lighting techniques, but in pre-Vulkan era switching shaders considered expensive operation; the tradeoff between overhead for switching shaders and the versatility of the renderer was the main consern in real-time rendering. Now, thanks to immutable pipelines, this is a lot less of an issue, and multi-pass rendering is a de-facto industry standard.
 
-## GLSL and SPIR-V
+## Shader Toolchain and Caching
 
-Dagon uses GLSL 4.60 as a primary shading language, but human-readable GLSL shaders cannot be used with Vulkan directly, requiring compilation to a low-level intermediate representation known as SPIR-V (Standard Portable Intermediate Representation for Vulkan). Many engines do this offline, but Dagon pre-compiles shaders at runtime, leveraging GLSLang library, and caches SPIR-V modules to disk for reuse. This means the very first run of the game takes some time, but at subsequent runs shaders are loaded very fast.
+Dagon uses GLSL 4.60 as a primary shading language, but with modern graphics APIs shaders require compilation to a low-level binary intermediate representation:
 
-Most of the shaders utilized by Dagon's renderer are managed fully automatically. If you write your own shaders, you still can use the shader cache, or you can load them fully by yourself bypassing built-in mechanisms, and provide GLSL strings for vertex and fragment programs. You can even use a third-party shader toolchain and provide compiled SPIR-V modules instead of GLSL source code. In all cases, it is important to follow Dagon's pipeline conventions:
+- Vulkan works with **SPIR-V** (Standard Portable Intermediate Representation for Vulkan)
+- Direct3D 12 works with **DXIL** (DirectX Intermediate Language) or **DXBC** (DirectX Byte Code). Dagon uses DXBC for maximum portability.
+
+Many engines do this offline, but Dagon pre-compiles shaders at runtime, leveraging [GLSLang](https://github.com/khronosGroup/glslang) and [SPIRV-Cross](https://github.com/khronosgroup/spirv-cross) libraries, and caches binary modules to disk for reuse. This means the very first run of the game takes some time, but at subsequent runs shaders are loaded very fast. The shader cache uses its own container format, **DSHB** (Dagon Shader Binary), that stores SPIR-V and DXBC code internally.
+
+Most of the shaders utilized by Dagon's renderer are managed fully automatically. If you write your own shaders, you still can use the shader cache, or you can load them fully by yourself bypassing built-in mechanisms, and provide GLSL strings for vertex and fragment programs. You can even use a third-party shader toolchain and provide compiled SPIR-V modules instead of GLSL source code.
+
+## Programmable Pipeline Conventions
+
+It is important to follow Dagon's pipeline conventions:
 
 - Use GLSL version 4.5 or 4.6 (`#version 450` or `#version 460`)
 - Use uniform binding layout mandated by SDL GPU. All four descriptor sets are strictly assigned:
@@ -119,9 +128,9 @@ The above corresponds to the following definition in the shader:
 layout(set = 2, binding = 0) uniform sampler2D baseColorTexture;
 ```
 
-## OpenGL vs Vulkan
+## Porting Legacy Shaders
 
-GLSL code is largely portable between OpenGL and Vulkan. However, there are several nuances that often cause difficulties when porting shaders.
+GLSL code is largely portable between OpenGL and SDL GPU. However, there are several nuances that often cause difficulties when porting shaders.
 
 ### Depth re-normalization
 
