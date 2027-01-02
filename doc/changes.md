@@ -12,27 +12,29 @@ Dagon 2.0 is a total overhaul of the engine. Some parts remain backwards compati
   - Configuration DSL got a major update. Added referencing support (any property can be reused like a variable) and string interpolation (`"${propName}"`). Platform-specific property postfixes (`something.windows` or `something.linux`) are now first-class feature, supported universally and transparently for all properties. No need to manually check them anymore
   - Predefined symbolic constants for numeric config properties. `log.level` config property is now a number
   - Many classes across the engine now use a flat hash map (with [xxHash64](https://xxhash.com/) hash function) instead of `Dict`, achieving 36x better performance on insertion and 15x on searching compared to Dagon 1.x
+  - Startup splash screen support under Windows
 - **Assets**
   - Asset loading is simplified, there are no separate `loadThreadSafePart` and `loadThreadUnsafePart` methods, just one `load`
-  - Own 3D model format - DAF (Dagon Asset Format), optimized for very fast loading
+  - Own 3D model format - DAF (Dagon Asset Format), optimized for very fast loading. Exporter for Blender 5 is provided
   - [Assimp](https://github.com/assimp/assimp) integration is now a core feature
   - glTF and other model formats support now rely on Assimp
   - Texture loader is fully based on [SDL3_Image](https://github.com/libsdl-org/SDL_image) and doesn't use `dlib.image.io`
   - KTX support is now a core feature
   - Improved DDS loader. Many new DXGI formats support
-  - BC5 texture compressor
   - Built-in texture caching
   - Abstract resource cache (`dagon.resource.cache`) that can be used for any file types
-- **Render**
+- **Rendering**
   - Reimplemented `dagon.render`. Deferred renderer, post-processing renderer and presentation renderer are now combined into one
-  - Renderer now leverages SDL GPU, targeting Vulkan
-  - Improvements and optimizations in almost every stage of the renderer. Many new features such as irradiance mapping, multiple scattering, specular occlusion, and adjustable IOR. Normals are now stored in world space to achieve frame coherence and mitigate R10G10B10A2 rounding errors. All stochastic techniques now use permuted congruential generator as a hash function
+  - Renderer now leverages SDL GPU, targeting Vulkan and, experimentally, Direct3D 12
+  - Improvements and optimizations at almost every stage of the renderer. Many new features such as irradiance mapping, multiple scattering, specular occlusion, and adjustable IOR. Normals are now stored in world space to achieve frame coherence and mitigate R10G10B10A2 rounding errors. All stochastic techniques now use permuted congruential generator as a hash function
   - Renderer quality profiles support: `LowQuality`, `HighQuality`, `UltraQuality`
   - Physically-based stochastic screen-space reflections (SSSR)
+  - Virtualized dual-paraboloid shadow maps
   - HDR (scRGB) output
   - The renderer now uses separate irradiance cubemap
   - BRDF LUT is now generated at runtime instead of loading from `data/__internal`
-  - Temporal SSAO
+  - Tube area lights now are based on LTC (Linearly-Transformed Cosines) technique
+  - Ground-Truth Ambient Occlusion (GTAO) replaces the old spiral SSAO method, giving a lot less noise at larger occlusion radii
   - Fog effect is now applied in a separate pass. Ground fog support
   - Hair rendering using Kajiya-Kay anisotropic BRDF
   - Shadeless materials in deferred pipeline
@@ -51,17 +53,19 @@ Dagon 2.0 is a total overhaul of the engine. Some parts remain backwards compati
   - Subpixel Morphological Anti-Aliasing (SMAA) support
   - Radial optical distortion support
   - Direct GPUImage LUT support was removed, it now requires conversion to 3D LUT
+  - CUBE format support for color correction
+  - Linear color correction process (set `cc.linear` to `true` in `render.conf`)
 - **Physics**
   - Jolt Physics is now built-in as `dagon.jolt` package
+  - Improved Jolt character controller: ladders support
 - **Scripting**
-  - Built-in [GScript3](https://github.com/gecko0307/gscript3) virtual machine and scripting API.
+  - Built-in [GScript3](https://github.com/gecko0307/gscript3) virtual machine, compiler and a scripting API
 - **Extensions**
   - `dagon2:imgui`
     - ImGui integration now provides a built-in UI boilerplate class
   - `dagon2:audio`
-    - Underlying sound engine (SoLoud) is updated with SDL3 and DirectSound backends.
+    - Underlying sound engine (SoLoud) is updated with SDL3 and DirectSound backends
   - `dagon2:video`
     - `Video` class now works as a render task
   - `dagon:openvr` is not available anymore because interop between SDL GPU and OpenVR is not possible; SDL deliberately abstracts and hides the underlying native graphics API handles. OpenXR support is planned for the long term, but will not happen until SDL 3.6.0.
-- **Misc**
-  - Dagon now uses dlib 1.7.1.
+  - `dagon:newton` is not available, use built-in Jolt Physics binding instead

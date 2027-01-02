@@ -10,7 +10,7 @@ Model space is the space where vertex coordinates are defined. It is relative to
 
 The rendering pipeline works in eye space, which means that the camera is fixed at (0, 0, 0). Moving and rotating the camera is accomplished by moving and rotating the entire scene in the opposite direction, which allows to avoid complex world-space perspective projection; the transition to screen space on GPU becomes simple and effective. Also doing all the lighting calculations in eye space guarantees highest floating-point precision near the camera.
 
-Dagon sticks to the OpenGL's standard right-handed coordinate system, where +X points right, +Y points up, and +Z points towards the viewer (out of the screen). This means that the camera looks down the negative Z-axis in its model space. Dagon uses the conventional OpenGL perspective matrix internally, where the projected Z coordinate is in the [-1, 1] normalized device coordinate range. When rendering via Vulkan, the vertex shader converts this range to [0, 1] before rasterization:
+Dagon sticks to the OpenGL's standard right-handed coordinate system, where +X points right, +Y points up, and +Z points towards the viewer (out of the screen). This means that the camera looks down the negative Z-axis in its model space. Dagon uses the conventional OpenGL perspective matrix internally, where the projected Z coordinate is in the [-1, 1] normalized device coordinate range. The vertex shader converts this range to [0, 1] before rasterization to adapt to Vulkan/Direct3D:
 
 ```glsl
 gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
